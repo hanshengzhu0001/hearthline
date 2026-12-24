@@ -38,13 +38,16 @@ class Fake:
     def type(self, t):
         self.log.append("type"); self.box = t
         if self.on_type: self.on_type(self)
-    def commit(self):
+    def commit(self, picture=False):
         if self.on_commit: self.on_commit(self)
-        if (self.chat, self.box) != (self.seen["title"][0], self.seen["box"][0]): raise NotSafe("changed")
+        if (self.chat, self.box) != (self.seen["title"][0], self.seen["box"][0]): raise NotSafe("commit: changed")
         self.sent.append((self.chat, self.box))
-        self.db.msgs[{"某人": DAD}.get(self.chat, "filehelper")].insert(0, {"sort_seq": 99, "type": "文本", "content": self.box})
+        self.db.msgs[{"某人": DAD}.get(self.chat, "filehelper")].insert(0, {"sort_seq": 99, "type": "图片" if self.box == "<picture>" else "文本", "content": self.box})
         self.pane, self.box = [*self.pane, self.box], ""
     def clear_box(self): self.box = ""
+    def remember(self): self.was = self.seen["box"]
+    def box_changed(self): return self.seen["box"] != self.was
+    def paste(self, path): self.type("<picture>")
 
 
 def make(**kw):
@@ -145,3 +148,23 @@ def test_misread_letter_only_helps_to_find_a_long_name():
 
 def test_misread_title_is_still_refused():
     s, sender = make(open="File Transter", names=("File Transter",)); refused(s, sender, "filehelper")
+
+
+def test_picture():
+    s, sender = make()
+    assert sender.send_image(DAD, "a.png")["verified"] and s.sent == [("某人", "<picture>")]
+
+
+def test_picture_not_visible_or_wrong_chat_is_not_sent():
+    s, sender = make(open="某人"); s.paste = lambda p: None
+    with pytest.raises(NotSafe): sender.send_image(DAD, "a.png")
+    s2, sender = make(on_type=lambda s: setattr(s, "chat", "File Transfer"))
+    with pytest.raises(NotSafe): sender.send_image(DAD, "a.png")
+    assert s.sent == s2.sent == []
+
+
+def test_late_redraw_is_checked_again():
+    def redraw(s):
+        s.on_commit = None; s.box += " "
+    s, sender = make(on_commit=redraw); s.paste = lambda p: s.type("<picture>")
+    sender.send_image(DAD, "a.png"); assert len(s.sent) == 1

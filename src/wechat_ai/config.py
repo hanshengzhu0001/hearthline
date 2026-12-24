@@ -42,8 +42,22 @@ def report_hour() -> int | None:
     return h if isinstance(h, int) and 0 <= h <= 23 else None
 
 
+def calls() -> tuple[tuple[str, ...], int]:
+    """Roles whose voice calls may be answered, and how long to let it ring for the owner first."""
+    c = _conf().get("calls", {})
+    return tuple(c.get("roles", [])), max(5, int(c.get("ring_seconds", 15)))
+
+
+def call_voice() -> dict:
+    """voice_sample (a WAV in STATE/voice) and voice_text (its words) select the owner's own voice, made on
+    this Mac. Otherwise `voice` names a stock voice."""
+    return {k: v for k, v in _conf().get("calls", {}).items() if k in ("voice", "voice_sample", "voice_text")}
+
+
 MODEL = os.environ.get("WECHAT_AI_MODEL") or _conf().get("model", "gpt-6.2-sol")
 TRANSCRIBE_MODEL = os.environ.get("WECHAT_AI_STT") or _conf().get("stt_model", "gpt-4o-transcribe")
+
+TTS_MODEL = os.environ.get("WECHAT_AI_TTS") or _conf().get("tts_model", "gpt-4o-mini-tts")  # retires 2027-01-06
 
 
 def openai_key() -> str:

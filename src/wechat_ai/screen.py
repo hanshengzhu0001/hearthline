@@ -6,6 +6,7 @@ frame is fresh: a hidden WeChat stops painting, so its old picture must never co
 """
 from __future__ import annotations
 
+import shutil
 import subprocess
 import tempfile
 import time
@@ -90,14 +91,22 @@ class Screen:
             out[names[int(n)]].append((int(x), int(y), t))
         return out
 
-    def commit(self) -> None:
+    def remember(self) -> None:
+        shutil.copy(self.png, self.png + ".before")
+
+    def box_changed(self) -> bool:
+        """Did the input box change visibly between remember() and the last frame?"""
+        return int(self._run("differs", self.png + ".before", self.png, self.size[0], *regions(*self.size)["box"])) > 2000
+
+    def commit(self, picture: bool = False) -> None:
         """Press Enter if title and input box still look like the last frame."""
         rs = regions(*self.size)
-        self._run("commit", self.png, self.size[0], *rs["title"], *rs["box"])
+        self._run("commit", self.png, self.size[0], *rs["title"], *rs["box"], 3000 if picture else 400)
 
     def click(self, x: int, y: int) -> None: self._run("click", x, y)
     def scroll_down(self, x: int, y: int) -> None: self._run("scroll", x, y, -2000)
     def type(self, text: str) -> None: self._run("type", stdin=text)
+    def paste(self, path: str) -> None: self._run("paste", path)
     def front(self, bundle: str) -> None: self._run("front", bundle)
     def sleep(self, s: float) -> None: time.sleep(s)
 
@@ -135,6 +144,7 @@ class ScreenSender:
             yield
         finally:
             s.front(st["front"])
+            s.sleep(1.5)  # while spaces slide, WeChat looks visible but cannot be captured
 
     def _is(self, to: str, f: dict[str, list[Row]]) -> bool:
         if norm("".join(t for *_, t in f["title"])) not in {norm(t) for t in self.titles[to]}:
@@ -164,11 +174,23 @@ class ScreenSender:
             raise NotSafe("open chat is not the recipient")
 
     def send_text(self, to: str, text: str) -> dict:
-        if to not in self.titles:
-            raise NotSafe("recipient not supported on screen")
         text = one_line(text)
         if not norm(text):
             raise NotSafe("text cannot be checked on screen")
+        s = self.screen
+        return self._send(to, lambda: s.type(text),
+                          lambda f: shows("".join(t for *_, t in f["box"]), text),
+                          lambda m: one_line(str(m.get("content") or "")) == text)
+
+    def send_image(self, to: str, path: str) -> dict:
+        """The box is empty before; a visible change after pasting proves the frame is fresh."""
+        s = self.screen
+        return self._send(to, lambda: s.paste(path), lambda f: s.box_changed(),
+                          lambda m: str(m.get("type")) == "图片", picture=True)
+
+    def _send(self, to: str, put, shown, mine, picture: bool = False) -> dict:
+        if to not in self.titles:
+            raise NotSafe("recipient not supported on screen")
         s = self.screen
         with self._visible():
             self.open(to)
@@ -177,23 +199,29 @@ class ScreenSender:
             before = {m["sort_seq"] for m in self.db.get_messages(to, limit=30)}
             w, h = s.size
             s.click((SIDEBAR + w) // 2, h - INPUT_TOP + 35)
-            s.sleep(0.2)
-            s.type(text)
-            s.sleep(0.4)
-            f = s.frame("title", "pane", "box")
-            typed = shows("".join(t for *_, t in f["box"]), text)
-            try:
-                if not typed:
-                    raise NotSafe("input box does not show the text")
-                if not self._is(to, f):
-                    raise NotSafe("open chat is not the recipient")
-                s.commit()
-            except NotSafe:
-                # Remove our own draft, but only from a box that still shows it.
-                if typed and shows("".join(t for *_, t in s.frame("box")["box"]), text):
-                    s.clear_box()
-                raise
-            verified = self._arrived(to, text, before)
+            s.sleep(0.3)
+            s.frame("box")
+            s.remember()
+            put()
+            for attempt in range(3):  # a picture may still be drawing; every attempt repeats every check
+                s.sleep(0.4 + 0.6 * attempt)
+                f = s.frame("title", "pane", "box")
+                ready = shown(f)
+                try:
+                    if not ready:
+                        raise NotSafe("input box does not show the message")
+                    if not self._is(to, f):
+                        raise NotSafe("open chat is not the recipient")
+                    s.commit(picture)
+                    break
+                except NotSafe as e:
+                    if str(e) == "commit: changed" and attempt < 2:
+                        continue
+                    # Remove our own draft, but only from a box that still shows it.
+                    if ready and shown(s.frame("box")):
+                        s.clear_box()
+                    raise
+            verified = self._arrived(to, mine, before)
             if to != "filehelper":
                 try:  # do not leave a parent's chat open under the owner's keyboard
                     self.open("filehelper")
@@ -201,11 +229,11 @@ class ScreenSender:
                     pass
             return {"sent": True, "verified": verified}
 
-    def _arrived(self, to: str, text: str, before: set) -> bool:
+    def _arrived(self, to: str, mine, before: set) -> bool:
         """The database, not the screen, says whether it arrived."""
         end = time.time() + self.wait
         while True:
-            if any(m["sort_seq"] not in before and one_line(str(m.get("content") or "")) == text
+            if any(m["sort_seq"] not in before and mine(m)
                    for m in self.db.get_messages(to, limit=30)):
                 return True
             if time.time() >= end:

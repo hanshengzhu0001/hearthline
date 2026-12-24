@@ -11,7 +11,7 @@ import time
 from datetime import date, datetime
 from pathlib import Path
 
-from . import config
+from . import card, config
 from .brain import EXCHANGE, REPORT, Brain
 from .gate import decide
 from .config import Contact, contacts
@@ -114,8 +114,24 @@ class Shadow:
         rec = {"at": datetime.now().isoformat(timespec="seconds"), "role": role, "seq": new[-1]["sort_seq"],
                "incoming": incoming[:3000], "reply": d.reply, "needs_reply": d.needs_reply, "tier": int(g.tier),
                "reasons": g.reasons, "why": d.why, "forward": d.forward and d.forward.model_dump(),
-               "paper": paper}
+               "paper": paper, "card": self.card(d)}
         return self._save(rec)
+
+    def card(self, d) -> dict | None:
+        """A checked picture for the paper under discussion. Without one, the text goes alone."""
+        if not (d.needs_reply and d.card_arxiv_id):
+            return None
+        try:
+            return card.make(self.brain.client, d.card_arxiv_id)
+        except Exception as e:
+            print(f"no card: {type(e).__name__}", file=sys.stderr, flush=True)
+            return None
+
+    def covered(self, user: str) -> str:
+        """arXiv ids the owner's side has already sent to this person."""
+        ids = {i for m in self.db.get_messages(user, limit=400) if m.get("sender_username") == self.me
+               for i in re.findall(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})", str(m.get("content") or ""))}
+        return "、".join(sorted(ids)) or "无"
 
     def topics(self, user: str) -> str:
         """Articles and repos this person shared lately, newest first, without forwarded chats."""
@@ -151,13 +167,13 @@ class Shadow:
         hours = int((datetime.now() - datetime.combine(day, datetime.min.time())).total_seconds() // 3600) + 1
         task = REPORT.replace("{day}", f"{day:%Y-%m-%d}")
         if c.style == "persuasive" and (topics := self.topics(user)):
-            task += EXCHANGE.replace("{topics}", topics)
+            task += EXCHANGE.replace("{done}", self.covered(user)).replace("{topics}", topics)
         d = self.brain.draft(c.relation, c.style, history, "（无）", task=task, hours=hours)
         g = decide(recipient=user, incoming="", draft=d.reply, model_tier=d.tier, allowlist=frozenset(self.ids.values()))
         return self._save({"at": datetime.now().isoformat(timespec="seconds"), "role": role, "kind": "report",
                            "seq": msgs[0]["sort_seq"] if msgs else 0, "incoming": "", "reply": d.reply,
                            "needs_reply": d.needs_reply, "tier": int(g.tier), "reasons": g.reasons, "why": d.why,
-                           "forward": d.forward and d.forward.model_dump(), "paper": None})
+                           "forward": d.forward and d.forward.model_dump(), "paper": None, "card": self.card(d)})
 
     def _save(self, rec: dict) -> dict:
         with open(os.open(DRAFTS, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as f:

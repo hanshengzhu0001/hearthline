@@ -4,12 +4,17 @@ version = "0.1.0"
 description = "A guarded, local-first AI that handles your family chat on WeChat."
 requires-python = ">=3.12"
 dependencies = [
+  "latex2mathml",
   "openai",
+  "pillow",
   "pydantic",
   "pypdf",
   "silk-python",
   "wechatcli @ git+https://github.com/xiaoyumuxi/wechatCLI@3ce5c17e7555468091176089f18dd1c13e831419",
 ]
+
+[project.optional-dependencies]
+calls = ["mlx-audio", "numpy", "sounddevice"]
 
 [build-system]
 requires = ["setuptools>=77"]

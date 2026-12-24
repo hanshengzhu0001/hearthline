@@ -125,13 +125,15 @@ class Live:
         self.courier.paused = PAUSED.exists()
         try:
             r = self.courier.deliver(recipient=self.shadow.ids[role], incoming=rec["incoming"], draft=rec["reply"],
-                                     model_tier=rec["tier"], **kw)
+                                     model_tier=rec["tier"], card=rec.get("card"), **kw)
         except NotSafe as e:
             raise Retry(str(e)) from e
         if not r.sent:
             return self._ask(role, "needs you")
         self.times[role].append(self.now())
-        return "sent" if r.verified else self._ask(role, "sent, delivery not confirmed")
+        if r.card and r.card != "sent":
+            self._ask(role, "reply sent, picture " + r.card)
+        return "sent" + (" with picture" if r.card == "sent" else "") if r.verified else self._ask(role, "sent, delivery not confirmed")
 
     def _ask(self, role: str, why: str) -> str:
         self.notify(f"{role}: {why}")
@@ -217,6 +219,8 @@ def main() -> None:
         if not rec or not rec["reply"].strip():
             raise SystemExit("no draft waiting")
         print(rec["reply"])
+        if rec.get("card"):
+            print("\nand this picture:", rec["card"]["path"])
         if input("\nSend exactly this? [y/N] ").strip().lower() != "y":
             raise SystemExit("not sent")
         with lock("send", wait=True):

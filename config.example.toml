@@ -29,3 +29,11 @@ style = "reassuring"
 # 0 = midnight, about the day that just ended. Leave out for no reports.
 # [daily_report]
 # hour = 0
+
+# Voice calls (macOS + BlackHole 2ch and 16ch). Only these roles are answered, only after ring_seconds.
+# [calls]
+# roles = ["dad"]
+# ring_seconds = 20
+# voice = "cedar"                  # a stock voice, or your own, made on this Mac from one recording of you:
+# voice_sample = "me.wav"          # 8-12 s of clear speech in STATE/voice/
+# voice_text = "the exact words in it"

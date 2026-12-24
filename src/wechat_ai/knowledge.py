@@ -36,7 +36,7 @@ class Knowledge:
                  sources: tuple[str, ...] | None = None):
         sources = config.sources() if sources is None else sources
         self.root, self.sources = root, tuple(sources)
-        self.con = sqlite3.connect(db or config.STATE / "knowledge.db")
+        self.con = sqlite3.connect(db or config.STATE / "knowledge.db", check_same_thread=False)
         self.con.execute("CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, mtime REAL)")
         self.con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS chunks USING fts5(path, body, tokenize='trigram')")
 

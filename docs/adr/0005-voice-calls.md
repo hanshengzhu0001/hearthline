@@ -1,7 +1,7 @@
 # Voice calls disclose the AI
 
 Date: 2026-12-24
-Status: Proposed
+Status: Accepted; built in ADR-0015
 
 ## Context
 The last requested feature answers the father's calls in the owner's cloned voice. A parent who learns to trust a synthetic voice is easier to defraud with one.

@@ -6,7 +6,7 @@
 
 *It reads their text, voice, photos and links, drafts a reply grounded in your real life, and refuses to send anything sensitive without you.*
 
-[![tests](https://img.shields.io/badge/tests-35%20passing-brightgreen)](#)
+[![tests](https://img.shields.io/badge/tests-116%20passing-brightgreen)](#)
 [![python](https://img.shields.io/badge/python-3.12-blue)](#)
 [![local-first](https://img.shields.io/badge/data-local--first-success)](#)
 [![license](https://img.shields.io/badge/license-MIT-black)](LICENSE)
@@ -51,6 +51,8 @@ Hearthline is built around that line.
 | Background send (no stolen focus) | ~ only while WeChat is visible | ✅ | ❌ | ~ |
 | Chat database stays on your Mac (drafting uses your own OpenAI key) | ✅ | ✅ | ✅ | ~ |
 | Daily report from your notes, with one checked paper | ✅ | ❌ | ❌ | ❌ |
+| Paper explained on one picture: each formula beside its step, symbol table, chart | ✅ | ❌ | ❌ | ❌ |
+| Answers voice calls, every sentence gated, AI disclosed first | 🧪 simulated only | ❌ | ❌ | ❌ |
 
 > 🧪 Sending is experimental. WeChat 4.2.1 on our test Mac exposes no accessibility tree, so Hearthline posts events to the WeChat process and checks the window by local OCR. The mouse is never moved. If WeChat is hidden, it comes forward for a few seconds once you are idle, then your app returns ([ADR-0011](docs/adr/0011-live-sending.md)).
 
@@ -83,6 +85,8 @@ Then, once (keys live only on your Mac, 0600):
 PYTHONPATH=src .venv/bin/python -m wechat_ai.shadow --watch   # observe, draft, send nothing
 PYTHONPATH=src .venv/bin/python -m wechat_ai.live --watch     # sends tier 1-2 by itself, asks you about tier 3
 PYTHONPATH=src .venv/bin/python -m wechat_ai.live --approve mom   # read a tier 3 draft, then send exactly that or not
+PYTHONPATH=src .venv/bin/python -m wechat_ai.call --rehearse      # talk to the call assistant without WeChat (needs .[calls])
+PYTHONPATH=src .venv/bin/python -m wechat_ai.call --watch         # answer listed callers (needs BlackHole 2ch + 16ch)
 touch "$HOME/Library/Application Support/wechat_ai/PAUSED"        # stop all sending
 ```
 
@@ -100,7 +104,7 @@ The final tier is `max(model's label, rule label)`. Doubt always resolves upward
 
 ## ⚖️ Ethics & scope
 
-Hearthline is a **personal** tool for your **own** account and your **own** family, on your **own** machine. It decrypts only your local data. It is built to *reduce* deception, not enable it: the gate blocks the exact categories a scam would target, and the voice-call design (planned) opens by stating it's an assistant. **Don't** point it at anyone who hasn't agreed, don't use it to impersonate someone to a third party, and keep a human in the loop. You are responsible for how you use it, and for your platform's terms.
+Hearthline is a **personal** tool for your **own** account and your **own** family, on your **own** machine. It decrypts only your local data. It is built to *reduce* deception, not enable it: the gate blocks the exact categories a scam would target, and a voice call opens by saying it's an AI assistant. **Don't** point it at anyone who hasn't agreed, don't use it to impersonate someone to a third party, and keep a human in the loop. You are responsible for how you use it, and for your platform's terms.
 
 ## 🙏 Built on
 

@@ -9,6 +9,7 @@ ALLOW = frozenset({ME})
 class FakeSender:
     def __init__(self): self.calls = []
     def send_text(self, to, text): self.calls.append(("text", to, text)); return {"sent": True, "verified": True}
+    def send_image(self, to, path): self.calls.append(("image", to, path)); return {"verified": True}
     def send_file(self, to, path): self.calls.append(("file", to, path)); return {"sent": True}
 
 
@@ -54,3 +55,10 @@ def test_paper_attached_only_on_send():
     r2 = c2.deliver(recipient=ME, incoming="发我论文", draft="给你", model_tier=2,
                     paper={"error": "ValueError"})
     assert not any(k == "file" for k, *_ in c2._sender.calls)  # failed fetch → tier3 via shadow, no file here
+
+
+def test_words_in_a_picture_pass_the_gate():
+    c = courier()
+    send = lambda t: c.deliver(recipient=ME, incoming="在吗", draft="在", model_tier=1, card={"path": "a.png", "text": t})
+    assert send("损失函数").card == "sent" and c._sender.calls[-1][0] == "image"
+    assert send("请转账").card.startswith("held") and c._sender.calls[-1][0] == "text"
