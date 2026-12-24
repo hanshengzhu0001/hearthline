@@ -10,3 +10,5 @@
 - 2026-12-24: macOS 27 blocks the resign+lldb copy (SIGKILL on the sandboxed app-group, SIP on). Owner chose temporary SIP-off + attach to the running WeChat (ADR-0008).
 - 2026-12-24: Keys extracted (40/40) by launching the original WeChat under lldb with SIP off (ADR-0008); temporary-copy route abandoned.
 - 2026-12-24: WeChat 4.2.x voice is Opus (#!OPUS_RAW_V1), older is SILK; both decoded locally and transcribed. Shadow mode produced correct first drafts for both parents; nothing sent.
+- 2026-12-24: A mis-aimed click sent a search term to a real contact. Screen sending now checks title and text before Enter, and is limited to filehelper (ADR-0009).
+- 2026-12-24: A person's chat must match that wxid's newest messages, not only the title, before a send (ADR-0010). Sending to people is still not wired up.

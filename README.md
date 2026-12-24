@@ -47,8 +47,11 @@ Hearthline is built around that line.
 | **Risk-tiered send gate (rules override the model)** | ✅ | ❌ | ❌ | ❌ |
 | Grounded in *your* work, never fabricates | ✅ | ❌ | ❌ | ~ |
 | **Shadow mode** (draft → human review → zero-send) | ✅ | ❌ | ❌ | ❌ |
-| Background send (no stolen focus) | ✅ | ✅ | ❌ | ~ |
+| **Matches on-screen messages to the recipient's DB history before Enter** (beyond a name check) | ✅ 🧪 | ❌ | ❌ | ❌ |
+| Background send (no stolen focus) | ❌ | ✅ | ❌ | ~ |
 | Fully local / your own keys | ✅ | ✅ | ✅ | ~ |
+
+> 🧪 Sending is experimental. WeChat 4.2.1 on our test Mac exposes no accessibility tree, so Hearthline sends through the visible window and briefly uses the mouse. Only File Transfer is enabled; sending to people is not wired up yet ([ADR-0009](docs/adr/0009-screen-send.md), [ADR-0010](docs/adr/0010-match-visible-messages.md)).
 
 ## 🧠 How it works
 
@@ -97,7 +100,7 @@ Hearthline is a **personal** tool for your **own** account and your **own** fami
 
 ## 🙏 Built on
 
-Local WeChat decryption and background send use [wechatCLI](https://github.com/xiaoyumuxi/wechatCLI) (Apache-2.0). Opus decoding uses [libopus](https://opus-codec.org/). The Opus/SILK container parser, the gate, grounded drafting, paper trimming and shadow mode are Hearthline's.
+Local WeChat decryption uses [wechatCLI](https://github.com/xiaoyumuxi/wechatCLI) (Apache-2.0). Opus decoding uses [libopus](https://opus-codec.org/). The Opus/SILK container parser, the gate, grounded drafting, paper trimming and shadow mode are Hearthline's.
 
 ## 📜 License
 

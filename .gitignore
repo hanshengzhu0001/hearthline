@@ -17,3 +17,4 @@ data/
 media/
 wechatcli_logs/
 *.log
+*.egg-info/
