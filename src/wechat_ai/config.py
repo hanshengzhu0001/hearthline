@@ -36,6 +36,12 @@ def sources() -> tuple[str, ...]:
     return tuple(_conf().get("knowledge", {}).get("sources", []))
 
 
+def briefing(role: str) -> str:
+    """What the owner wrote in STATE/briefing/ROLE.md for this person to hear: plans, people, news."""
+    p = STATE / "briefing" / f"{role}.md"
+    return p.read_text(encoding="utf-8")[:6000] if p.exists() else ""
+
+
 def report_hour() -> int | None:
     """Local hour of the daily report. None (the default) means no reports."""
     h = _conf().get("daily_report", {}).get("hour")

@@ -10,7 +10,7 @@ NAMES = {"dad": "某人", "mom": "另一位"}
 
 
 def test_fixed_sentences_pass_the_gate_and_opening_discloses():
-    for t in (C.OPENING, C.HANDOVER, C.WAIT, C.REPEAT, C.THERE, C.BYE):
+    for t in (C.OPENING, C.HANDOVER, *C.WAITS, C.REPEAT, C.THERE, C.BYE):
         assert decide(recipient="a", incoming="", draft=t, model_tier=1, allowlist=frozenset({"a"})).auto_send
     assert "AI assistant" in C.OPENING and "记下来" in C.OPENING
 
@@ -104,5 +104,18 @@ def test_fixed_sentences_are_listened_to(tmp_path, monkeypatch):
     heard, texts = [], []
     sp = NS(voice=lambda t: texts.append(t) or [QUIET])
     def hear(pcm): heard.append(1); return "这个这个" if len(heard) == 1 else texts[-1]
-    assert len(C.fixed("爸爸", lambda: sp, hear)) == 6 and len(heard) == 7
+    assert len(C.fixed("爸爸", lambda: sp, hear)) == 5 + len(C.WAITS) and len(heard) == 6 + len(C.WAITS)
     C.fixed("爸爸", None, None)  # kept
+
+
+def test_fillers_do_not_repeat():
+    c = C.Call(None, None, "a"); got = [c.filler() for _ in range(50)]
+    assert set(got) == set(C.WAITS) and all(a != b for a, b in zip(got, got[1:]))
+
+
+def test_briefing_reaches_the_call_and_is_optional():
+    from types import SimpleNamespace as NS
+    k = NS(recent=lambda h: [])
+    assert "明天去打球" in C.Mind(None, k, "爸爸", "persuasive", "", None, "明天去打球").rules
+    m = C.Mind(None, k, "爸爸", "persuasive", "", None)
+    assert "（无）" in m.rules and "{" not in m.rules.replace("{}", "")

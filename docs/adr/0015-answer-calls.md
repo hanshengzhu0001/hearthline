@@ -11,6 +11,9 @@ Status: accepted, 2026-12-24. Implements ADR-0005. Not yet tried on a real WeCha
   that notes are kept; asked directly, it says so again.
 - WeChat hears BlackHole 2ch and plays into BlackHole 16ch. The Mac's sound devices are switched for the call and
   put back after, also at the next start following a crash. The transcript stays in STATE/calls.
+- The owner may write STATE/briefing/ROLE.md: plans, people and news this person may hear, and what is not known.
+  Calls and text replies to that person use it, when asked. It is never in the repo.
+- While a draft takes longer than 2.5 s, one of several short phrases is said, never the same one twice running.
 
 ## Observed
 On an 8 GB M1: about 1 s to first sound, 0.9 s of work per second of speech, 3.6 GB at peak, so the model is loaded

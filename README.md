@@ -6,7 +6,7 @@
 
 *It reads their text, voice, photos and links, drafts a reply grounded in your real life, and refuses to send anything sensitive without you.*
 
-[![tests](https://img.shields.io/badge/tests-116%20passing-brightgreen)](#)
+[![tests](https://img.shields.io/badge/tests-118%20passing-brightgreen)](#)
 [![python](https://img.shields.io/badge/python-3.12-blue)](#)
 [![local-first](https://img.shields.io/badge/data-local--first-success)](#)
 [![license](https://img.shields.io/badge/license-MIT-black)](LICENSE)
@@ -89,6 +89,8 @@ PYTHONPATH=src .venv/bin/python -m wechat_ai.call --rehearse      # talk to the 
 PYTHONPATH=src .venv/bin/python -m wechat_ai.call --watch         # answer listed callers (needs BlackHole 2ch + 16ch)
 touch "$HOME/Library/Application Support/wechat_ai/PAUSED"        # stop all sending
 ```
+
+Optional: write what a person may hear from you this week (plans, news, and what you *don't* know yet) in `STATE/briefing/<role>.md`. Replies and calls to that person use it when asked.
 
 Requirements: macOS on Apple Silicon, WeChat 4.2.x, an OpenAI API key. `setup.sh` checks the rest.
 

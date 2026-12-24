@@ -12,7 +12,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from . import card, config
-from .brain import EXCHANGE, REPORT, Brain
+from .brain import BRIEFING, EXCHANGE, REPORT, Brain
 from .gate import decide
 from .config import Contact, contacts
 from .knowledge import Knowledge
@@ -100,7 +100,8 @@ class Shadow:
                             for m in old)
         incoming = "\n".join(self.render(m, user, images, True) for m in new)
         c = self.people[role]
-        d = self.brain.draft(c.relation, c.style, history, incoming, tuple(images[-6:]))
+        d = self.brain.draft(c.relation, c.style, history, incoming, tuple(images[-6:]),
+                             task=self.briefing(role))
         paper = None
         if d.paper_arxiv_id:
             try:
@@ -116,6 +117,10 @@ class Shadow:
                "reasons": g.reasons, "why": d.why, "forward": d.forward and d.forward.model_dump(),
                "paper": paper, "card": self.card(d)}
         return self._save(rec)
+
+    def briefing(self, role: str) -> str:
+        text = config.briefing(role)
+        return BRIEFING + text if text else ""
 
     def card(self, d) -> dict | None:
         """A checked picture for the paper under discussion. Without one, the text goes alone."""
@@ -168,6 +173,7 @@ class Shadow:
         task = REPORT.replace("{day}", f"{day:%Y-%m-%d}")
         if c.style == "persuasive" and (topics := self.topics(user)):
             task += EXCHANGE.replace("{done}", self.covered(user)).replace("{topics}", topics)
+        task += self.briefing(role)
         d = self.brain.draft(c.relation, c.style, history, "（无）", task=task, hours=hours)
         g = decide(recipient=user, incoming="", draft=d.reply, model_tier=d.tier, allowlist=frozenset(self.ids.values()))
         return self._save({"at": datetime.now().isoformat(timespec="seconds"), "role": role, "kind": "report",
