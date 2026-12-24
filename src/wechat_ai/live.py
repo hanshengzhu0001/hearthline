@@ -138,6 +138,14 @@ class Live:
         return why
 
 
+def skip_past(roles, now: datetime) -> None:
+    """The first report is the next one due, not one for a day before reports were switched on."""
+    day = report_day(now, config.report_hour()) or now.date() - timedelta(days=1)
+    for role in roles:
+        if config.report_hour() is not None and role not in reported():
+            mark(role, day.isoformat())
+
+
 def watch(live: Live, once: bool) -> None:
     shadow, screen = live.shadow, live.courier._sender.screen
     tries: dict[tuple, int] = defaultdict(int)
@@ -146,6 +154,7 @@ def watch(live: Live, once: bool) -> None:
         rec = last_draft(role)
         if rec and rec["tier"] >= 3:
             done[role] = rec["seq"]
+    skip_past(shadow.ids, datetime.now())
     while True:
         for role, user in shadow.ids.items():
             seq = None

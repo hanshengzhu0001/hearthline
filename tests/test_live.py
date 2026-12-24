@@ -121,3 +121,12 @@ def test_failed_report_is_not_marked(tmp_path, monkeypatch):
     live, _, _ = reporting(tmp_path, monkeypatch, fail=True)
     with pytest.raises(L.Retry): live.report("dad", DAY)
     assert L.reported() == {"dad": None}
+
+
+def test_switching_on_does_not_report_the_past(tmp_path, monkeypatch):
+    monkeypatch.setattr(L, "REPORTS", tmp_path / "reports.json")
+    monkeypatch.setattr(L.config, "report_hour", lambda: 0)
+    L.skip_past(["dad"], datetime(2026, 12, 24, 10, 48))
+    assert L.reported() == {"dad": "2026-12-23"}
+    L.skip_past(["dad"], datetime(2026, 12, 25, 0, 5))  # a restart after midnight still reports the 24th
+    assert L.reported() == {"dad": "2026-12-23"}

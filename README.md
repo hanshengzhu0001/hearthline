@@ -8,7 +8,7 @@
 
 [![tests](https://img.shields.io/badge/tests-35%20passing-brightgreen)](#)
 [![python](https://img.shields.io/badge/python-3.12-blue)](#)
-[![local](https://img.shields.io/badge/data-100%25%20local-success)](#)
+[![local-first](https://img.shields.io/badge/data-local--first-success)](#)
 [![license](https://img.shields.io/badge/license-MIT-black)](LICENSE)
 [![platform](https://img.shields.io/badge/macOS-Apple%20Silicon-lightgrey)](#)
 
@@ -31,7 +31,7 @@ Hearthline is built around that line.
 - 📚 **Grounded, not hallucinated.** Replies are answered from a local full-text index of *your own work* (research notes, resume, coursework). House rule: **may omit bad news, may never invent a fact.** A direct question about something omitted escalates to you.
 - 👀 **Shadow mode.** Before it can send a single message, it runs as a pure observer: it drafts, labels risk, and writes to a local log you review. Autonomy is opt-in, per tier, after you've seen it behave.
 - 📄 **Paper-aware.** Dad sends a hype article? It pulls the real arXiv PDF and, if it's long, **trims it to the pages that matter** (abstract, method, equations, results, limits) before discussing method and math.
-- 🔒 **100% local.** Your messages, keys and knowledge index never leave your Mac except the model call you choose. No cloud account, no server, no telemetry.
+- 🔒 **Local-first.** Your chat database, keys and knowledge index stay on your Mac. To draft a reply, the recent chat, its photos and voice, and matching notes go to OpenAI under your own key. No Hearthline server, no telemetry.
 
 ## 📊 How it compares
 
