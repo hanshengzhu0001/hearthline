@@ -119,3 +119,13 @@ def test_briefing_reaches_the_call_and_is_optional():
     assert "明天去打球" in C.Mind(None, k, "爸爸", "persuasive", "", None, "明天去打球").rules
     m = C.Mind(None, k, "爸爸", "persuasive", "", None)
     assert "（无）" in m.rules and "{" not in m.rules.replace("{}", "")
+
+
+def test_phone_answers_only_a_readable_window(monkeypatch, tmp_path):
+    p = C.Phone(None, NAMES); im = np.full((400, 600, 3), 40, np.uint8)
+    im[300:350, 400:450], im[300:350, 100:150] = (7, 193, 96), (250, 81, 81)
+    p.windows = lambda: {7: (300, 200)}
+    p.look = lambda *a: (["某人", "invites you to a voice call"], im, 2.0)
+    assert p.incoming() == "dad" and p.id == 7
+    p.id = None; p.look = lambda *a: (["陌生人", "invites you to a voice call"], im, 2.0)
+    assert p.incoming() is None and p.id is None and p.odd == {7}

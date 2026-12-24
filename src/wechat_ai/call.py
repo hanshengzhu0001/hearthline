@@ -109,7 +109,7 @@ class Phone:
     """WeChat's call window, found by its text and buttons."""
 
     def __init__(self, screen, names: dict[str, str]):
-        self.screen, self.names, self.id = screen, names, None
+        self.screen, self.names, self.id, self.odd = screen, names, None, set()
         self.dir = tempfile.TemporaryDirectory()
         self.png = f"{self.dir.name}/call.png"
 
@@ -126,10 +126,13 @@ class Phone:
     def incoming(self) -> str | None:
         for wid, size in self.windows().items():
             lines, rgb, _ = self.look(wid, size)
-            role = ringing(lines, self.names)
-            if role and button(rgb, "green") and button(rgb, "red"):
+            role, green, red = ringing(lines, self.names), button(rgb, "green"), button(rgb, "red")
+            if role and green and red:
                 self.id = wid
                 return role
+            if green and red and wid not in self.odd:  # maybe a call we cannot read; no text is logged
+                self.odd.add(wid)
+                print(f"window {size} has call buttons, not answered: known caller={bool(role)}, lines={len(lines)}", flush=True)
         return None
 
     def press(self, which: str) -> bool:
