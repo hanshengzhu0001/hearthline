@@ -69,6 +69,27 @@ WeChat local DB ──decrypt(read-only)──▶ understand ──▶ draft (gr
                                                     auto-send ◀┘         └▶ ask you
 ```
 
+### What it reads, and when it talks
+
+**Before each reply it reads the last 30 messages of that chat.** Everything they sent since your side last spoke is handled together and gets one reply, not one reply per message. New voice messages are transcribed, and new photos (up to 6) and links are opened. Older ones in the 30 count as context only: it sees that there was a photo or voice message, not what was in it.
+
+**Text turns**
+
+1. **Wait.** It starts only after the chat has been quiet for 45 seconds, because people send several short messages in a row.
+2. **Draft.** One reply for the whole batch, then the gate.
+3. **Look again.** If anything new arrived while it was drafting, or you replied yourself, the draft is dropped. New messages start again from step 1.
+4. **Check the chat.** Before Enter, what is on screen must match that person's recent messages in the database (up to 40 are compared).
+5. **Stop.** Once your side has spoken, it waits for them. The daily report is the one message it starts by itself.
+
+It sends one person at most 6 messages an hour. After that it asks you.
+
+**Call turns** (tested in simulation, not yet on a real call)
+
+- It lets the phone ring first (`ring_seconds`), so you can answer. Then it says it is an AI assistant.
+- About 0.9 seconds of silence means they have finished. If an answer takes longer than 2.5 seconds, it says a short filler such as "let me think".
+- If they talk over it, it stops and listens.
+- After about 24 seconds of silence it asks if they are still there. After 12 more it says goodbye and hangs up. A call lasts 20 minutes at most.
+
 Every behaviour is an [ADR](docs/adr/). The gate is the one chokepoint — [`gate.py`](src/wechat_ai/gate.py) — and nothing else is allowed to send.
 
 ## 🚀 Quick start (one script)
