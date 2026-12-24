@@ -48,10 +48,10 @@ Hearthline is built around that line.
 | Grounded in *your* work, never fabricates | ✅ | ❌ | ❌ | ~ |
 | **Shadow mode** (draft → human review → zero-send) | ✅ | ❌ | ❌ | ❌ |
 | **Matches on-screen messages to the recipient's DB history before Enter** (beyond a name check) | ✅ 🧪 | ❌ | ❌ | ❌ |
-| Background send (no stolen focus) | ❌ | ✅ | ❌ | ~ |
+| Background send (no stolen focus) | ~ only while WeChat is visible | ✅ | ❌ | ~ |
 | Fully local / your own keys | ✅ | ✅ | ✅ | ~ |
 
-> 🧪 Sending is experimental. WeChat 4.2.1 on our test Mac exposes no accessibility tree, so Hearthline sends through the visible window and briefly uses the mouse. Only File Transfer is enabled; sending to people is not wired up yet ([ADR-0009](docs/adr/0009-screen-send.md), [ADR-0010](docs/adr/0010-match-visible-messages.md)).
+> 🧪 Sending is experimental. WeChat 4.2.1 on our test Mac exposes no accessibility tree, so Hearthline posts events to the WeChat process and checks the window by local OCR. The mouse is never moved. If WeChat is hidden, it comes forward for a few seconds once you are idle, then your app returns ([ADR-0011](docs/adr/0011-live-sending.md)).
 
 ## 🧠 How it works
 
@@ -80,6 +80,7 @@ Then, once (keys live only on your Mac, 0600):
 ```bash
 ./setup.sh keys       # guides you through a one-time key extraction
 PYTHONPATH=src .venv/bin/python -m wechat_ai.shadow --watch   # observe, draft, send nothing
+PYTHONPATH=src .venv/bin/python -m wechat_ai.live --watch     # sends tier 1-2 by itself, asks you about tier 3
 ```
 
 Requirements: macOS on Apple Silicon, WeChat 4.2.x, an OpenAI API key. `setup.sh` checks the rest.

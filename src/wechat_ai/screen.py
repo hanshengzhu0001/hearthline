@@ -1,35 +1,53 @@
 """Screen sender for WeChat builds without an accessibility tree. Used only by Courier.
 
-It never picks a chat. The right chat must already be open, and its title is read
-from the screen before typing and again before Enter. Any mismatch stops the send.
-Titles are not unique, so for a person the visible messages must also match that wxid's
-newest messages in the local database (ADR-0010). filehelper needs only the title (ADR-0009).
+Enter is pressed only when one captured frame shows, together, the recipient's name, messages
+matching that wxid's database history (ADR-0010) and the text just typed. The text proves the
+frame is fresh: a hidden WeChat stops painting, so its old picture must never count (ADR-0011).
 """
 from __future__ import annotations
 
 import subprocess
 import tempfile
 import time
+from contextlib import contextmanager
 from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import config
 from .identity import matches, norm
 
+WECHAT = "com.tencent.xinWeChat"
 TITLES = {"filehelper": {"File Transfer", "文件传输助手"}}
-PLACEHOLDER = "Hold mouse to input by voice"  # shown in an empty box on hover
+# Shown in an empty input box on hover.
+PLACEHOLDERS = {"", *(norm(f"Hold {d} to input by voice") for d in ("mouse", "touchpad"))}
 SIDEBAR, HEADER, INPUT_TOP, INPUT_BOTTOM = 300, 52, 142, 55  # points, measured on 4.2.1
+IDLE = 3.0  # seconds without owner input before WeChat may come to the front
+
+Row = tuple[int, int, str]  # x, y, text
 
 
 class NotSafe(RuntimeError):
     """A check failed; Enter was not pressed."""
 
 
-def _run(*cmd: str, **kw) -> str:
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=20, **kw)
-    if r.returncode:  # the command itself may hold chat text, so report only its name
-        raise NotSafe(f"{Path(cmd[0]).name}: {r.stderr.strip()[:200]}")
-    return r.stdout
+def regions(w: int, h: int) -> dict[str, tuple[int, int, int, int]]:
+    return {"title": (SIDEBAR + 5, 5, 400, HEADER - 10),
+            "pane": (SIDEBAR + 5, HEADER, w - SIDEBAR - 20, h - HEADER - INPUT_TOP - 5),
+            "box": (SIDEBAR + 12, h - INPUT_TOP, w - SIDEBAR - 30, INPUT_TOP - INPUT_BOTTOM),
+            "chats": (115, HEADER + 3, 140, h - HEADER - 5)}
+
+
+def one_line(text: str) -> str:
+    """Typing a newline could send half a message, so a draft is sent as one paragraph."""
+    return " ".join(text.split())
+
+
+def shows(box: str, text: str) -> bool:
+    """The input box shows `text`, or its end when it is too long to fit."""
+    seen, want = norm(box), norm(text)
+    if len(seen) < min(len(want), 60) * 0.9:
+        return False
+    return SequenceMatcher(None, seen, want[-len(seen):], autojunk=False).ratio() >= 0.9
 
 
 class Screen:
@@ -38,99 +56,151 @@ class Screen:
     def __init__(self):
         src = Path(__file__).with_name("screen_helper.swift")
         self.bin = config.STATE / "screen_helper"
+        self._dir = tempfile.TemporaryDirectory()  # one frame, overwritten, removed on exit
+        self.png = f"{self._dir.name}/frame.png"
+        self.size = (0, 0)
         if not self.bin.exists() or self.bin.stat().st_mtime < src.stat().st_mtime:
-            subprocess.run(["swiftc", str(src), "-o", str(self.bin)], check=True, timeout=120)
+            subprocess.run(["swiftc", "-O", str(src), "-o", str(self.bin)], check=True, timeout=180)
+            self.state()
+            self.frame("title", timeout=90)  # the first recognition loads the model
 
-    def _script(self, body: str) -> str:
-        return _run("osascript", "-e", f'tell application "System Events"\n{body}\nend tell').strip()
+    def _run(self, *args, stdin: str | None = None, timeout: float = 20) -> str:
+        r = subprocess.run([str(self.bin), *map(str, args)], input=stdin, capture_output=True, text=True, timeout=timeout)
+        if r.returncode:  # never include the arguments: they may hold chat text
+            raise NotSafe(f"{args[0]}: {r.stderr.strip()[:120]}")
+        return r.stdout
 
-    def activate(self) -> None:
-        _run("osascript", "-e", 'tell application "WeChat" to activate')
-        time.sleep(0.6)
+    def state(self) -> dict:
+        _, w, h, on, front, idle = self._run("state").split()
+        self.size = (int(w), int(h))
+        return {"visible": on == "1", "front": front, "idle": float(idle)}
 
-    def window(self) -> tuple[int, int, int, int]:
-        v = self._script('tell process "WeChat" to get {position, size} of window 1')
-        return tuple(int(x) for x in v.split(","))
+    def frame(self, *names: str, timeout: float = 20) -> dict[str, list[Row]]:
+        """Capture once and read the named regions from that single frame."""
+        self._run("cap", self.png)
+        rs = regions(*self.size)
+        out: dict[str, list[Row]] = {n: [] for n in names}
+        for line in self._run("ocr", self.png, self.size[0], *(v for n in names for v in rs[n]), timeout=timeout).splitlines():
+            n, x, y, t = line.split("\t", 3)
+            out[names[int(n)]].append((int(x), int(y), t))
+        return out
 
-    def read(self, x: int, y: int, w: int, h: int) -> str:
-        with tempfile.TemporaryDirectory() as d:  # screenshots are not kept
-            p = f"{d}/r.png"
-            _run("screencapture", "-x", f"-R{x},{y},{w},{h}", p)
-            return _run(str(self.bin), "ocr", p).strip()
+    def commit(self) -> None:
+        """Press Enter if title and input box still look like the last frame."""
+        rs = regions(*self.size)
+        self._run("commit", self.png, self.size[0], *rs["title"], *rs["box"])
 
-    def click(self, x: int, y: int) -> None:
-        _run(str(self.bin), "click", str(x), str(y))
-        time.sleep(0.4)
+    def click(self, x: int, y: int) -> None: self._run("click", x, y)
+    def scroll_down(self, x: int, y: int) -> None: self._run("scroll", x, y, -2000)
+    def type(self, text: str) -> None: self._run("type", stdin=text)
+    def front(self, bundle: str) -> None: self._run("front", bundle)
+    def sleep(self, s: float) -> None: time.sleep(s)
 
-    def _key(self, action: str) -> bool:
-        """Press a key only if WeChat is in front at that moment."""
-        return self._script('set appName to name of first process whose frontmost is true\n'
-                            'if appName is "WeChat" then\n'
-                            f'{action}\nreturn "ok"\nend if') == "ok"
-
-    def paste(self, text: str) -> bool:
-        env = {"LC_ALL": "en_US.UTF-8", "PATH": "/usr/bin:/bin"}
-        old = _run("pbpaste", env=env)
-        _run_in = lambda s: subprocess.run(["pbcopy"], input=s, text=True, check=True, env=env)
-        _run_in(text)
-        try:
-            ok = self._key('keystroke "v" using command down')
-            time.sleep(0.8)
-            return ok
-        finally:
-            _run_in(old)
-
-    def enter(self) -> bool:
-        return self._key("key code 36")
+    def clear_box(self) -> None:
+        self._run("key", 0, "cmd")
+        self._run("key", 51)
 
 
 class ScreenSender:
-    def __init__(self, db, screen=None, wait: float = 15, people: dict[str, str] | None = None):
-        """`people` maps wxid to displayed name. Empty by default: only filehelper can be sent to."""
-        self.db, self.screen, self.wait = db, screen or Screen(), wait
+    def __init__(self, db, screen=None, wait: float = 15, people: dict[str, str] | None = None, patience: float = 300):
+        """`people` maps wxid to displayed name. `patience`: how long to wait for the owner to be idle."""
+        self.db, self.screen, self.wait, self.patience = db, screen or Screen(), wait, patience
         self.titles = TITLES | {wxid: {name} for wxid, name in (people or {}).items()}
 
-    def check(self, to: str, x: int, y: int, w: int, h: int) -> None:
-        """Raise unless the open chat is `to`. Reads only."""
-        if self.screen.window() != (x, y, w, h):
-            raise NotSafe("window moved")
-        seen = self.screen.read(x + SIDEBAR + 5, y + 5, 400, HEADER - 10)
-        if norm(seen) not in {norm(t) for t in self.titles[to]}:
+    @contextmanager
+    def _visible(self):
+        """Use WeChat where it is if it is on screen; else bring it forward briefly and go back after."""
+        s, end = self.screen, time.time() + self.patience
+        while True:
+            st = s.state()
+            # Not in front but visible: the owner is working elsewhere and is not disturbed.
+            if (st["visible"] and st["front"] != WECHAT) or st["idle"] >= IDLE:
+                break
+            if time.time() >= end:
+                raise NotSafe("owner is busy")
+            s.sleep(1)
+        if st["visible"]:
+            yield
+            return
+        s.front(WECHAT)
+        s.sleep(0.8)
+        try:
+            yield
+        finally:
+            s.front(st["front"])
+
+    def _is(self, to: str, f: dict[str, list[Row]]) -> bool:
+        if norm("".join(t for *_, t in f["title"])) not in {norm(t) for t in self.titles[to]}:
+            return False
+        return to in TITLES or matches(self.db.get_messages(to, limit=40), [t for *_, t in f["pane"]])
+
+    def open(self, to: str) -> None:
+        """Show the recipient's newest messages, or raise. Clicks and scrolls, never types."""
+        s, want = self.screen, {norm(t) for t in self.titles[to]}
+        w, h = s.size
+        for attempt in range(3):
+            f = s.frame("title", "pane")
+            if self._is(to, f):
+                return
+            if norm("".join(t for *_, t in f["title"])) not in want:
+                rows = [(x, y) for x, y, t in s.frame("chats")["chats"] if norm(t) in want]
+                if len(rows) != 1:
+                    raise NotSafe("recipient is not listed exactly once")
+                s.click(*rows[0])
+                s.sleep(0.7)
+            s.scroll_down((SIDEBAR + w) // 2, h // 2)  # it may be scrolled up
+            s.sleep(0.5)
+        if not self._is(to, s.frame("title", "pane")):
             raise NotSafe("open chat is not the recipient")
-        if to not in TITLES:
-            pane = self.screen.read(x + SIDEBAR + 5, y + HEADER, w - SIDEBAR - 20, h - HEADER - INPUT_TOP - 5)
-            if not matches(self.db.get_messages(to, limit=30), pane.splitlines()):
-                raise NotSafe("visible messages do not match the recipient")
 
     def send_text(self, to: str, text: str) -> dict:
         if to not in self.titles:
             raise NotSafe("recipient not supported on screen")
+        text = one_line(text)
         if not norm(text):
             raise NotSafe("text cannot be checked on screen")
         s = self.screen
-        s.activate()
-        x, y, w, h = s.window()
-        box = (x + SIDEBAR + 12, y + h - INPUT_TOP, w - SIDEBAR - 30, INPUT_TOP - INPUT_BOTTOM)
-        self.check(to, x, y, w, h)
-        if norm(s.read(*box)) not in {"", norm(PLACEHOLDER)}:
-            raise NotSafe("input box is not empty")
-        before = {m["sort_seq"] for m in self.db.get_messages(to, limit=30)}
-        s.click(box[0] + box[2] // 2, box[1] + box[3] // 2)
-        if not s.paste(text):
-            raise NotSafe("WeChat lost focus")
-        if SequenceMatcher(None, norm(s.read(*box)), norm(text), autojunk=False).ratio() < 0.9:
-            raise NotSafe("input box does not show the text")
-        self.check(to, x, y, w, h)
-        if not s.enter():
-            raise NotSafe("WeChat lost focus")
+        with self._visible():
+            self.open(to)
+            if norm("".join(t for *_, t in s.frame("box")["box"])) not in PLACEHOLDERS:
+                raise NotSafe("input box is not empty")
+            before = {m["sort_seq"] for m in self.db.get_messages(to, limit=30)}
+            w, h = s.size
+            s.click((SIDEBAR + w) // 2, h - INPUT_TOP + 35)
+            s.sleep(0.2)
+            s.type(text)
+            s.sleep(0.4)
+            f = s.frame("title", "pane", "box")
+            typed = shows("".join(t for *_, t in f["box"]), text)
+            try:
+                if not typed:
+                    raise NotSafe("input box does not show the text")
+                if not self._is(to, f):
+                    raise NotSafe("open chat is not the recipient")
+                s.commit()
+            except NotSafe:
+                # Remove our own draft, but only from a box that still shows it.
+                if typed and shows("".join(t for *_, t in s.frame("box")["box"]), text):
+                    s.clear_box()
+                raise
+            verified = self._arrived(to, text, before)
+            if to != "filehelper":
+                try:  # do not leave a parent's chat open under the owner's keyboard
+                    self.open("filehelper")
+                except NotSafe:
+                    pass
+            return {"sent": True, "verified": verified}
+
+    def _arrived(self, to: str, text: str, before: set) -> bool:
+        """The database, not the screen, says whether it arrived."""
         end = time.time() + self.wait
-        while True:  # the database, not the screen, says whether it arrived
-            if any(m["sort_seq"] not in before and str(m.get("content") or "").strip() == text.strip()
+        while True:
+            if any(m["sort_seq"] not in before and one_line(str(m.get("content") or "")) == text
                    for m in self.db.get_messages(to, limit=30)):
-                return {"sent": True, "verified": True}
+                return True
             if time.time() >= end:
-                return {"sent": True, "verified": False}
-            time.sleep(1)
+                return False
+            self.screen.sleep(0.5)
 
     def send_file(self, to: str, path: str) -> dict:
         raise NotSafe("files are not supported on screen")

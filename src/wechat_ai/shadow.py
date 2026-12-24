@@ -120,10 +120,7 @@ class Shadow:
         return rec
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--watch", action="store_true")
-    args = ap.parse_args()
+def build() -> Shadow:
     from wechatcli import MediaDownloader, WeChatDB
     os.umask(0o077)
     people = contacts()
@@ -132,7 +129,15 @@ def main() -> None:
     know = Knowledge()
     know.refresh()
     db = WeChatDB()
-    s = Shadow(db, MediaDownloader(db), Brain(know), people)
+    return Shadow(db, MediaDownloader(db), Brain(know), people)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--watch", action="store_true")
+    args = ap.parse_args()
+    s = build()
+    db = s.db
     done: dict[str, int] = {}
     while True:
         for role in s.ids:

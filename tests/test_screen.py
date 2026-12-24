@@ -1,99 +1,134 @@
 import pytest
-from wechat_ai.screen import NotSafe, ScreenSender
+from wechat_ai.screen import WECHAT, NotSafe, ScreenSender, one_line, shows
+
+DAD, HIS, OTHER = "wxid_x", ["记得带上那本蓝色的书", "今天会议改到三点了"], ["周末去打球吗", "可以的几点"]
 
 
 class DB:
-    def __init__(self): self.msgs = [{"sort_seq": 1, "content": "测试消息"}]
-    def get_messages(self, user, limit): return list(self.msgs)
+    def __init__(self):
+        self.msgs = {DAD: [{"sort_seq": 2, "type": "文本", "content": HIS[1]}, {"sort_seq": 1, "type": "文本", "content": HIS[0]}],
+                     "filehelper": []}
+    def get_messages(self, user, limit): return list(self.msgs[user])
 
 
-class FakeScreen:
-    def __init__(self, db, titles=("File Transfer",), box="", garble=False, focus=True):
-        self.db, self.titles, self.box, self.garble, self.focus = db, list(titles), box, garble, focus
-        self.typed = self.entered = False
-    def activate(self): pass
-    def window(self): return 0, 0, 1440, 900
-    def click(self, x, y): assert x > 300 and 758 < y < 845
-    def read(self, x, y, w, h):
-        if y < 60:
-            return self.titles.pop(0) if len(self.titles) > 1 else self.titles[0]
-        return self.box
-    def paste(self, text): self.typed, self.box = True, "别的" if self.garble else text; return True
-    def enter(self):
-        if self.focus:
-            self.entered = True
-            self.db.msgs.append({"sort_seq": 99, "content": self.box})
-        return self.focus
+class Fake:
+    """A tiny WeChat. When hidden it accepts input but its picture does not change."""
+    size = (1440, 900)
+    def __init__(self, db, open="File Transfer", names=("某人", "File Transfer"), pane=HIS, box="", visible=True,
+                 front="editor", idle=99, scrolled=False, on_type=None, on_commit=None):
+        self.db, self.names, self.pane, self.box, self.visible = db, names, pane, box, visible
+        self.chat, self.front_app, self.idle, self.scrolled = open, front, idle, scrolled
+        self.on_type, self.on_commit, self.log, self.sent, self.picture = on_type, on_commit, [], [], None
+        self.fronts, self.paints = [], True
+    def state(self): return {"visible": self.visible, "front": self.front_app, "idle": self.idle}
+    def front(self, b): self.fronts.append(b); self.front_app, self.visible = b, b == WECHAT
+    def sleep(self, s): pass
+    def look(self):
+        if self.paints or not self.picture:
+            pane = [] if self.chat != "某人" else ["很久以前的消息"] if self.scrolled else self.pane
+            self.picture = {"title": [self.chat], "pane": pane, "box": [self.box], "chats": self.names}
+        return self.picture
+    def frame(self, *names):
+        self.seen = self.look()
+        return {n: [(180, 80 + 65 * i, t) for i, t in enumerate(self.seen[n]) if t] for n in names}
+    def click(self, x, y):
+        if x < 300: self.chat = self.names[(y - 80) // 65]
+    def scroll_down(self, x, y): self.scrolled = False
+    def type(self, t):
+        self.log.append("type"); self.box = t
+        if self.on_type: self.on_type(self)
+    def commit(self):
+        if self.on_commit: self.on_commit(self)
+        if (self.chat, self.box) != (self.seen["title"][0], self.seen["box"][0]): raise NotSafe("changed")
+        self.sent.append((self.chat, self.box))
+        self.db.msgs[{"某人": DAD}.get(self.chat, "filehelper")].insert(0, {"sort_seq": 99, "type": "文本", "content": self.box})
+        self.pane, self.box = [*self.pane, self.box], ""
+    def clear_box(self): self.box = ""
 
 
 def make(**kw):
-    db = DB(); s = FakeScreen(db, **kw)
-    return s, ScreenSender(db, s, wait=0)
+    db = DB(); s = Fake(db, **kw)
+    return s, ScreenSender(db, s, wait=0, patience=0, people={DAD: "某人"})
 
 
-def test_sends_and_verifies():
+def refused(s, sender, to=DAD):
+    with pytest.raises(NotSafe): sender.send_text(to, "测试消息")
+    assert s.sent == []
+
+
+def test_filehelper():
     s, sender = make()
     assert sender.send_text("filehelper", "测试消息") == {"sent": True, "verified": True}
-    assert s.entered
 
 
-def test_wrong_chat_is_never_typed_into():
-    s, sender = make(titles=("别人",))
-    with pytest.raises(NotSafe): sender.send_text("filehelper", "测试消息")
-    assert not s.typed and not s.entered
-
-
-@pytest.mark.parametrize("kw", [dict(titles=("File Transfer", "别人")), dict(box="草稿"),
-                                dict(garble=True), dict(focus=False)])
-def test_any_failed_check_stops_enter(kw):
-    s, sender = make(**kw)
-    with pytest.raises(NotSafe): sender.send_text("filehelper", "测试消息")
-    assert not s.entered
-
-
-def test_other_recipients_unsupported():
+def test_opens_the_chat_sends_and_leaves_it():
     s, sender = make()
-    with pytest.raises(NotSafe): sender.send_text("wxid_someone", "测试消息")
-    assert not s.typed
+    assert sender.send_text(DAD, "测试消息")["verified"]
+    assert s.sent == [("某人", "测试消息")] and s.chat == "File Transfer" and s.fronts == []
+
+
+def test_scrolled_up_chat_is_scrolled_down():
+    s, sender = make(open="某人", scrolled=True)
+    assert sender.send_text(DAD, "测试消息")["verified"]
+
+
+def test_hidden_comes_forward_then_goes_back():
+    s, sender = make(visible=False)
+    assert sender.send_text(DAD, "测试消息")["verified"] and s.fronts == [WECHAT, "editor"]
+
+
+def test_goes_back_after_a_failure_too():
+    s, sender = make(visible=False, pane=OTHER)
+    refused(s, sender); assert s.fronts[-1] == "editor"
+
+
+@pytest.mark.parametrize("kw", [dict(visible=False, idle=0), dict(front=WECHAT, idle=0)])
+def test_waits_while_owner_is_busy(kw):
+    s, sender = make(**kw); refused(s, sender); assert s.log == [] and s.fronts == []
+
+
+def test_same_name_other_person_is_not_typed_into():
+    s, sender = make(pane=OTHER); refused(s, sender); assert s.log == []
+
+
+@pytest.mark.parametrize("names", [("某人", "某人"), ("File Transfer",)])
+def test_name_must_be_listed_once(names):
+    s, sender = make(names=names); refused(s, sender); assert s.log == []
+
+
+def test_existing_draft_is_kept():
+    s, sender = make(open="某人", box="草稿"); refused(s, sender); assert s.box == "草稿"
+
+
+def test_stale_picture_never_counts():
+    s, sender = make(open="某人")
+    s.look(); s.paints = False; s.chat = "File Transfer"  # really another chat, picture still says 某人
+    refused(s, sender)
+
+
+def test_switch_after_typing():
+    s, sender = make(on_type=lambda s: setattr(s, "chat", "File Transfer")); refused(s, sender)
+
+
+def test_switch_in_the_last_moment():
+    s, sender = make(on_commit=lambda s: setattr(s, "chat", "File Transfer")); refused(s, sender)
+
+
+def test_owner_typing_in_the_last_moment_is_not_sent_or_deleted():
+    s, sender = make(on_commit=lambda s: setattr(s, "box", "主人自己写的另外一句话")); refused(s, sender)
+    assert s.box == "主人自己写的另外一句话"
+
+
+def test_unknown_recipient():
+    s, sender = make(); refused(s, sender, "wxid_y"); assert s.log == []
 
 
 def test_hover_placeholder_counts_as_empty():
-    s, sender = make(box="Hold mouse to input by voice")
+    s, sender = make(box="Hold touchpad to input by voice")
     assert sender.send_text("filehelper", "测试消息")["verified"]
 
 
-class PersonScreen(FakeScreen):
-    """One pane per check: the chat may change after the text is pasted."""
-    panes: list
-    def read(self, x, y, w, h):
-        if y == 52:
-            return self.panes.pop(0) if len(self.panes) > 1 else self.panes[0]
-        return super().read(x, y, w, h)
-
-
-RIGHT, OTHER = "记得带上那本蓝色的书\n今天会议改到三点了", "周末去打球吗\n可以的几点"
-
-
-def person(*panes):
-    db = DB()
-    db.msgs = [{"sort_seq": 2, "type": "文本", "content": "今天会议改到三点了"},
-               {"sort_seq": 1, "type": "文本", "content": "记得带上那本蓝色的书"}]
-    s = PersonScreen(db, titles=("某人",)); s.panes = list(panes)
-    return s, ScreenSender(db, s, wait=0, people={"wxid_x": "某人"})
-
-
-def test_person_needs_matching_messages():
-    s, sender = person(RIGHT)
-    assert sender.send_text("wxid_x", "测试消息")["verified"]
-
-
-def test_same_title_other_conversation_is_not_typed_into():
-    s, sender = person(OTHER)
-    with pytest.raises(NotSafe): sender.send_text("wxid_x", "测试消息")
-    assert not s.typed
-
-
-def test_chat_switch_after_paste_stops_enter():
-    s, sender = person(RIGHT, OTHER)
-    with pytest.raises(NotSafe): sender.send_text("wxid_x", "测试消息")
-    assert s.typed and not s.entered
+def test_text_rules():
+    assert one_line("一\n\n二  三") == "一 二 三"
+    long = "".join(chr(0x4E00 + i) for i in range(400))
+    assert shows(long[-120:], long) and not shows(long[-20:], long) and not shows("别的", "测试消息")
