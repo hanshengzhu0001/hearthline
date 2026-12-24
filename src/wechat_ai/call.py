@@ -292,7 +292,12 @@ class OwnVoice:
 
     def _load(self):
         from mlx_audio.tts.utils import load_model
-        self.model = load_model(self.MODEL)
+        from huggingface_hub import snapshot_download
+        try:  # a ringing phone must not wait for the network
+            path = snapshot_download(self.MODEL, local_files_only=True)
+        except Exception:
+            path = self.MODEL
+        self.model = load_model(path)
 
     def voice(self, text: str):
         q: queue.Queue = queue.Queue()
@@ -536,10 +541,12 @@ def pick_up(phone: Phone, screen, shadow, role: str, ring_seconds: int) -> str:
     call.ready = fixed(c.relation, lambda: mind.speaker, mind.hear)
     list(mind.voice("好的，我知道了，我记下来。"))  # the first sentence after loading is slow
     try:
-        while time.time() - began < ring_seconds:
+        while True:  # loading may outlast ring_seconds, so look at least once
             if phone.incoming() != role:
                 return "answered by you or cancelled"
-            time.sleep(1)
+            if time.time() - began >= ring_seconds:
+                break
+            time.sleep(0.5)
         route(screen)
         with Sound(EAR, MIC) as call.sound:
             if PAUSED.exists() or not phone.press("green"):
