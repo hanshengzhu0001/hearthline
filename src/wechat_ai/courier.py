@@ -29,11 +29,13 @@ class Courier:
         self.paused = paused
 
     def deliver(self, *, recipient: str, incoming: str, draft: str, model_tier: Any,
-                paper: dict | None = None, dry_run: bool = False) -> Sent:
+                paper: dict | None = None, dry_run: bool = False,
+                owner_approved: bool = False) -> Sent:
+        """`owner_approved`: the owner has read this exact draft and said yes."""
         d = decide(recipient=recipient, incoming=incoming, draft=draft,
                    model_tier=model_tier, allowlist=self.allowlist, paused=self.paused)
         out = Sent(int(d.tier), d.reasons)
-        if not d.auto_send:
+        if not d.may_send(owner_approved):
             return out                        # L3 → caller notifies the owner; nothing sent
         if dry_run:
             out.dry_run = True

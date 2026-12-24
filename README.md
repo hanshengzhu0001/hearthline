@@ -81,6 +81,8 @@ Then, once (keys live only on your Mac, 0600):
 ./setup.sh keys       # guides you through a one-time key extraction
 PYTHONPATH=src .venv/bin/python -m wechat_ai.shadow --watch   # observe, draft, send nothing
 PYTHONPATH=src .venv/bin/python -m wechat_ai.live --watch     # sends tier 1-2 by itself, asks you about tier 3
+PYTHONPATH=src .venv/bin/python -m wechat_ai.live --approve mom   # read a tier 3 draft, then send exactly that or not
+touch "$HOME/Library/Application Support/wechat_ai/PAUSED"        # stop all sending
 ```
 
 Requirements: macOS on Apple Silicon, WeChat 4.2.x, an OpenAI API key. `setup.sh` checks the rest.

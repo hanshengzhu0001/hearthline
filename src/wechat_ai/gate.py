@@ -12,6 +12,9 @@ class Tier(IntEnum):
     APPROVAL = 3
 
 
+# The owner can approve content, but not a wrong recipient, an empty draft or a paused system.
+HARD = {"paused", "recipient_not_allowlisted", "empty_draft"}
+
 # Checked against the incoming message as well as the draft.
 RULES: dict[str, re.Pattern[str]] = {
     "money": re.compile(r"转账|汇款|打钱|打款|借钱|还钱|学费|银行卡|红包|投资|\d\s*(?:元|块钱|万|美金|美元)|[$¥￥]\s*\d"),
@@ -31,6 +34,9 @@ class Decision:
     @property
     def auto_send(self) -> bool:
         return self.tier < Tier.APPROVAL
+
+    def may_send(self, owner_approved: bool = False) -> bool:
+        return self.auto_send or (owner_approved is True and not HARD & set(self.reasons))
 
 
 def decide(*, recipient: str, incoming: str, draft: str, model_tier: object,

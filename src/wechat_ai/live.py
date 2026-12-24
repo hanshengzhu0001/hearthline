@@ -1,27 +1,54 @@
 """Live mode: draft like shadow mode, then send tier 1-2 through Courier. Tier 3 only notifies the owner.
 
-Stop it at once:  touch "~/Library/Application Support/wechat_ai/PAUSED"
+  python -m wechat_ai.live --watch         keep running
+  python -m wechat_ai.live --approve mom   read the waiting draft, then send it or not
+  touch "~/Library/Application Support/wechat_ai/PAUSED"   stop sending at once
 """
 from __future__ import annotations
 
 import argparse
+import fcntl
+import json
+import os
 import subprocess
 import sys
 import time
 from collections import defaultdict, deque
+from contextlib import contextmanager
 
 from . import config
 from .courier import Courier
 from .screen import NotSafe, ScreenSender
-from .shadow import QUIET_SECONDS, build
+from .shadow import DRAFTS, QUIET_SECONDS, build
 
 PAUSED = config.STATE / "PAUSED"
 PER_HOUR = 6  # per person; more than this looks like a loop, so ask
+TRIES = 3     # per incoming message, then ask
+
+
+class Retry(RuntimeError):
+    """Not sent because of the screen, not the content."""
 
 
 def notify(text: str) -> None:
     """A macOS notification. Never contains chat text."""
+    text = text.replace("\\", "").replace('"', "")
     subprocess.run(["osascript", "-e", f'display notification "{text}" with title "Hearthline"'], capture_output=True)
+
+
+@contextmanager
+def lock(name: str, wait: bool):
+    """One watcher at a time, and one send at a time."""
+    with open(config.STATE / f"{name}.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        yield
+
+
+def last_draft(role: str) -> dict | None:
+    if not DRAFTS.exists():
+        return None
+    recs = [json.loads(x) for x in DRAFTS.read_text(encoding="utf-8").splitlines()]
+    return next((r for r in reversed(recs) if r["role"] == role), None)
 
 
 class Live:
@@ -29,27 +56,40 @@ class Live:
         self.shadow, self.courier, self.notify, self.now = shadow, courier, notify, now
         self.times: dict[str, deque] = defaultdict(deque)
 
+    def _newest(self, role: str) -> int:
+        return self.shadow.db.get_messages(self.shadow.ids[role], limit=1)[0]["sort_seq"]
+
     def step(self, role: str) -> str:
         rec = self.shadow.run_once(role)
         if not rec or not rec["needs_reply"] or not rec["reply"].strip():
             return "nothing to send"
         if rec["tier"] >= 3 or rec["forward"] or rec["paper"]:
             return self._ask(role, "needs you")  # forwards and files are not automated
-        user, sent = self.shadow.ids[role], self.times[role]
+        sent = self.times[role]
         while sent and self.now() - sent[0] > 3600:
             sent.popleft()
         if len(sent) >= PER_HOUR:
             return self._ask(role, "hourly limit reached")
-        if self.shadow.db.get_messages(user, limit=1)[0]["sort_seq"] != rec["seq"]:
+        if self._newest(role) != rec["seq"]:
             return "new message arrived, draft dropped"
+        return self._deliver(role, rec)
+
+    def approve(self, role: str, rec: dict) -> str:
+        """Send the exact draft the owner has just read."""
+        if self._newest(role) != rec["seq"]:
+            return "new message arrived, draft is out of date"
+        return self._deliver(role, rec, owner_approved=True)
+
+    def _deliver(self, role: str, rec: dict, **kw) -> str:
         self.courier.paused = PAUSED.exists()
         try:
-            r = self.courier.deliver(recipient=user, incoming=rec["incoming"], draft=rec["reply"], model_tier=rec["tier"])
+            r = self.courier.deliver(recipient=self.shadow.ids[role], incoming=rec["incoming"], draft=rec["reply"],
+                                     model_tier=rec["tier"], **kw)
         except NotSafe as e:
-            return self._ask(role, f"not sent: {e}")
+            raise Retry(str(e)) from e
         if not r.sent:
             return self._ask(role, "needs you")
-        sent.append(self.now())
+        self.times[role].append(self.now())
         return "sent" if r.verified else self._ask(role, "sent, delivery not confirmed")
 
     def _ask(self, role: str, why: str) -> str:
@@ -57,34 +97,66 @@ class Live:
         return why
 
 
+def watch(live: Live, once: bool) -> None:
+    shadow, screen = live.shadow, live.courier._sender.screen
+    tries: dict[tuple[str, int], int] = defaultdict(int)
+    done: dict[str, int] = {}
+    for role in shadow.ids:  # a draft already waiting for the owner must not change under them
+        rec = last_draft(role)
+        if rec and rec["tier"] >= 3:
+            done[role] = rec["seq"]
+    while True:
+        for role, user in shadow.ids.items():
+            seq = None
+            try:
+                last = shadow.db.get_messages(user, limit=1)
+                if not last or last[0]["sort_seq"] == done.get(role) or PAUSED.exists():
+                    continue
+                if time.time() - last[0]["create_time"] < QUIET_SECONDS or screen.state()["locked"]:
+                    continue
+                seq = last[0]["sort_seq"]
+                with lock("send", wait=True):
+                    result = live.step(role)
+                if not result.startswith("new message"):
+                    done[role] = seq
+            except Exception as e:
+                result = f"{type(e).__name__}: {e}" if isinstance(e, Retry) else type(e).__name__
+                if seq is not None:
+                    tries[role, seq] += 1
+                    if tries[role, seq] >= TRIES:
+                        done[role] = seq
+                        live.notify(f"{role}: could not reply, needs you")
+            if result != "nothing to send" or once:
+                print(time.strftime("%m-%d %H:%M:%S"), role, result, flush=True)
+        if once:
+            return
+        time.sleep(10)
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--watch", action="store_true", help="keep running; without it, one pass")
-    ap.add_argument("--role", action="append", help="only this contact (repeatable)")
+    ap.add_argument("--approve", metavar="ROLE", help="show the newest draft for ROLE and ask before sending it")
     args = ap.parse_args()
+    os.umask(0o077)
     shadow = build()
     people = {shadow.ids[r]: c.name for r, c in shadow.people.items()}
     live = Live(shadow, Courier(ScreenSender(shadow.db, people=people), frozenset(people)))
-    done: dict[str, int] = {}
-    while True:
-        for role in args.role or list(shadow.ids):
-            try:
-                last = shadow.db.get_messages(shadow.ids[role], limit=1)
-                if not last or last[0]["sort_seq"] == done.get(role) or PAUSED.exists():
-                    continue
-                if time.time() - last[0]["create_time"] < QUIET_SECONDS:
-                    continue
-                result = live.step(role)
-                if not result.startswith("new message"):
-                    done[role] = last[0]["sort_seq"]
-                print(f"{role}: {result}", flush=True)
-            except Exception as e:
-                if not args.watch:
-                    raise
-                print(f"{role}: {type(e).__name__}", file=sys.stderr, flush=True)
-        if not args.watch:
-            return
-        time.sleep(10)
+    if args.approve:
+        rec = last_draft(args.approve)
+        if not rec or not rec["reply"].strip():
+            raise SystemExit("no draft waiting")
+        print(rec["reply"])
+        if input("\nSend exactly this? [y/N] ").strip().lower() != "y":
+            raise SystemExit("not sent")
+        with lock("send", wait=True):
+            print(live.approve(args.approve, rec))
+        return
+    try:
+        with lock("watch", wait=False):
+            watch(live, once=not args.watch)
+    except BlockingIOError:
+        raise SystemExit("already running")
 
 
 if __name__ == "__main__":

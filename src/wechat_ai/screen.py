@@ -71,9 +71,9 @@ class Screen:
         return r.stdout
 
     def state(self) -> dict:
-        _, w, h, on, front, idle = self._run("state").split()
+        _, w, h, on, front, idle, locked = self._run("state").split()
         self.size = (int(w), int(h))
-        return {"visible": on == "1", "front": front, "idle": float(idle)}
+        return {"visible": on == "1", "front": front, "idle": float(idle), "locked": locked == "1"}
 
     def frame(self, *names: str, timeout: float = 20) -> dict[str, list[Row]]:
         """Capture once and read the named regions from that single frame."""
@@ -113,6 +113,8 @@ class ScreenSender:
         s, end = self.screen, time.time() + self.patience
         while True:
             st = s.state()
+            if st["locked"]:
+                raise NotSafe("screen is locked")
             # Not in front but visible: the owner is working elsewhere and is not disturbed.
             if (st["visible"] and st["front"] != WECHAT) or st["idle"] >= IDLE:
                 break

@@ -13,3 +13,4 @@
 - 2026-12-24: A mis-aimed click sent a search term to a real contact. Screen sending now checks title and text before Enter, and is limited to filehelper (ADR-0009).
 - 2026-12-24: A person's chat must match that wxid's newest messages, not only the title, before a send (ADR-0010). Sending to people is still not wired up.
 - 2026-12-24: Owner approved automatic sending for tiers 1-2; tier 3 still asks. Sender now proves recipient and text in one fresh frame (ADR-0011). First real reply sent and confirmed.
+- 2026-12-24: Tier 3 drafts can be approved word for word with `live --approve`; watcher started for both parents (ADR-0012). SIP is on again and reading still works.

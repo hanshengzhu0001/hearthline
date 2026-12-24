@@ -42,8 +42,39 @@ def test_paused(tmp_path, monkeypatch):
     live, s, _ = make(tmp_path, monkeypatch); L.PAUSED.touch(); live.step("dad"); assert s.sent == []
 
 
-def test_failed_check_notifies(tmp_path, monkeypatch):
-    live, _, notes = make(tmp_path, monkeypatch, fail=True); live.step("dad"); assert "changed" in notes[0]
+def test_failed_check_can_be_retried(tmp_path, monkeypatch):
+    live, s, _ = make(tmp_path, monkeypatch, fail=True)
+    with pytest.raises(L.Retry): live.step("dad")
+    assert s.sent == []
+
+
+REC = {"reply": "好的", "tier": 3, "incoming": "什么时候毕业", "seq": 5}
+
+
+def test_owner_approval_sends_the_exact_draft(tmp_path, monkeypatch):
+    live, s, _ = make(tmp_path, monkeypatch)
+    assert live.approve("dad", REC) == "sent" and s.sent == [("wxid_x", "好的")]
+
+
+def test_approval_does_not_cover_new_messages_or_pause(tmp_path, monkeypatch):
+    live, s, _ = make(tmp_path, monkeypatch, newest=6); live.approve("dad", REC); assert s.sent == []
+    live, s, _ = make(tmp_path, monkeypatch); L.PAUSED.touch(); live.approve("dad", REC); assert s.sent == []
+
+
+def test_watch_gives_up_after_three_tries(tmp_path, monkeypatch):
+    live, _, notes = make(tmp_path, monkeypatch, fail=True)
+    live.shadow.db.get_messages = lambda u, limit: [{"sort_seq": 5, "create_time": 0}]
+    live.courier._sender.screen = SimpleNamespace(state=lambda: {"locked": False})
+    monkeypatch.setattr(L.config, "STATE", tmp_path); monkeypatch.setattr(L, "DRAFTS", tmp_path / "none")
+    calls = []
+    def sleep(s):
+        calls.append(s)
+        if len(calls) == 6: raise KeyboardInterrupt
+    monkeypatch.setattr(L.time, "sleep", sleep)
+    drafts = []; run = live.shadow.run_once
+    live.shadow.run_once = lambda r: drafts.append(r) or run(r)
+    with pytest.raises(KeyboardInterrupt): L.watch(live, once=False)
+    assert len(drafts) == 3 and notes == ["dad: could not reply, needs you"]
 
 
 def test_hourly_limit(tmp_path, monkeypatch):

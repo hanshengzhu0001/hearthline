@@ -1,6 +1,6 @@
 // Talks to the WeChat process only: events are posted to its pid, so the real mouse never moves.
 // Coordinates are points relative to WeChat's main window.
-//   state                          id w h onscreen frontBundle idleSeconds
+//   state                          id w h onscreen frontBundle idleSeconds locked
 //   cap PNG                        capture the window (stale if WeChat is not painting!)
 //   ocr PNG W  X Y W H ...         text per region: region<TAB>x<TAB>y<TAB>text, top to bottom
 //   click X Y | scroll X Y LINES | key CODE [cmd] | type (stdin) | front BUNDLE
@@ -96,7 +96,9 @@ case "state":
     let w = window()
     let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "-"
     let idle = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!)
-    print(w.id, Int(w.frame.width), Int(w.frame.height), w.onscreen ? 1 : 0, front, idle)
+    let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+    let locked = session?["CGSSessionScreenIsLocked"] as? Bool ?? (session == nil)
+    print(w.id, Int(w.frame.width), Int(w.frame.height), w.onscreen ? 1 : 0, front, idle, locked ? 1 : 0)
 case "cap":
     let im = capture(window().id)
     guard let png = NSBitmapImageRep(cgImage: im).representation(using: .png, properties: [:]) else { die("encode failed") }

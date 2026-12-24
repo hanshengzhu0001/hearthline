@@ -14,13 +14,14 @@ class DB:
 class Fake:
     """A tiny WeChat. When hidden it accepts input but its picture does not change."""
     size = (1440, 900)
+    locked = False
     def __init__(self, db, open="File Transfer", names=("某人", "File Transfer"), pane=HIS, box="", visible=True,
                  front="editor", idle=99, scrolled=False, on_type=None, on_commit=None):
         self.db, self.names, self.pane, self.box, self.visible = db, names, pane, box, visible
         self.chat, self.front_app, self.idle, self.scrolled = open, front, idle, scrolled
         self.on_type, self.on_commit, self.log, self.sent, self.picture = on_type, on_commit, [], [], None
         self.fronts, self.paints = [], True
-    def state(self): return {"visible": self.visible, "front": self.front_app, "idle": self.idle}
+    def state(self): return {"visible": self.visible, "front": self.front_app, "idle": self.idle, "locked": self.locked}
     def front(self, b): self.fronts.append(b); self.front_app, self.visible = b, b == WECHAT
     def sleep(self, s): pass
     def look(self):
@@ -85,6 +86,10 @@ def test_goes_back_after_a_failure_too():
 @pytest.mark.parametrize("kw", [dict(visible=False, idle=0), dict(front=WECHAT, idle=0)])
 def test_waits_while_owner_is_busy(kw):
     s, sender = make(**kw); refused(s, sender); assert s.log == [] and s.fronts == []
+
+
+def test_locked_screen():
+    s, sender = make(); s.locked = True; refused(s, sender); assert s.log == []
 
 
 def test_same_name_other_person_is_not_typed_into():
