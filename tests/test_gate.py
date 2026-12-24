@@ -38,3 +38,10 @@ def test_doubt_means_approval(kw):
 @pytest.mark.parametrize("text", ["这篇论文训练了三万步", "考试考完了", "给你发一篇 JEPA 论文"])
 def test_everyday_text_is_not_flagged(text):
     assert run(incoming=text).auto_send
+
+
+def test_model_sizes_are_not_money():
+    from wechat_ai.gate import RULES
+    money = RULES["money"].search
+    assert not money("约1800万参数的模型") and not money("用了50万张图片")
+    assert money("给你5万") and money("5万个理由") and money("赚1800万，参数另说") and money("1800万元")
