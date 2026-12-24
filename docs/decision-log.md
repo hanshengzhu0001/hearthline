@@ -1,0 +1,12 @@
+# Decision log
+- 2026-12-24: Screenshot-and-click rejected after it opened the wrong chat; captures deleted (ADR-0002).
+- 2026-12-24: Local database plus background send chosen; no VM (ADR-0001).
+- 2026-12-24: Three send tiers enforced in code (ADR-0003).
+- 2026-12-24: Reports may omit, never invent (ADR-0004).
+- 2026-12-24: Voice calls disclose the AI; not built (ADR-0005).
+- 2026-12-24: OpenAI `gpt-6.2-sol` for drafting, shadow mode before any sending (ADR-0006).
+- 2026-12-24: Paper PDFs from arXiv, cut to 12 pages when long (ADR-0007).
+- 2026-12-24: Database key extraction failed on WeChat 4.2.1 (0/40; the temporary copy was terminated) and was stopped. ADR-0001 needs a new way to read messages.
+- 2026-12-24: macOS 27 blocks the resign+lldb copy (SIGKILL on the sandboxed app-group, SIP on). Owner chose temporary SIP-off + attach to the running WeChat (ADR-0008).
+- 2026-12-24: Keys extracted (40/40) by launching the original WeChat under lldb with SIP off (ADR-0008); temporary-copy route abandoned.
+- 2026-12-24: WeChat 4.2.x voice is Opus (#!OPUS_RAW_V1), older is SILK; both decoded locally and transcribed. Shadow mode produced correct first drafts for both parents; nothing sent.

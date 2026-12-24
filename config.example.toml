@@ -1,0 +1,26 @@
+# Copy to  ~/Library/Application Support/wechat_ai/config.toml  and fill in.
+# This file holds who you are proxying for — keep the real one out of git.
+
+model = "gpt-6.2-sol"          # any OpenAI model you have access to
+stt_model = "gpt-4o-transcribe"
+
+[knowledge]
+# Desktop folder names to index as your own knowledge base (research, resume, …).
+sources = ["my_research", "resume"]
+
+# One block per person the assistant drafts replies to.
+#   role     stable id used in logs
+#   name     their WeChat remark or nickname, resolved to a wxid at runtime
+#   relation how the draft addresses them
+#   style    a preset in brain.STYLE: "persuasive" or "reassuring"
+[[contacts]]
+role = "dad"
+name = "Dad's WeChat remark"
+relation = "爸爸"
+style = "persuasive"
+
+[[contacts]]
+role = "mom"
+name = "Mom's WeChat remark"
+relation = "妈妈"
+style = "reassuring"

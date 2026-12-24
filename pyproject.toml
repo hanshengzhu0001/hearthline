@@ -1,0 +1,23 @@
+[project]
+name = "hearthline"
+version = "0.1.0"
+description = "A guarded, local-first AI that handles your family chat on WeChat."
+requires-python = ">=3.12"
+dependencies = [
+  "openai",
+  "pydantic",
+  "pypdf",
+  "silk-python",
+  "wechatcli @ git+https://github.com/xiaoyumuxi/wechatCLI@3ce5c17e7555468091176089f18dd1c13e831419",
+]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

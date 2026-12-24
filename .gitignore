@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+# never commit anything that could carry chat content, keys or identities
+config.toml
+config.local.toml
+.env
+*.db
+*.jsonl
+*.silk
+*.wav
+*.png.cache
+openai_key
+keys*.json
+data/
+media/
+wechatcli_logs/
+*.log
