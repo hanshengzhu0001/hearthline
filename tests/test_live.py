@@ -81,3 +81,43 @@ def test_hourly_limit(tmp_path, monkeypatch):
     live, s, _ = make(tmp_path, monkeypatch)
     for _ in range(9): live.step("dad")
     assert len(s.sent) == L.PER_HOUR
+
+
+from datetime import date, datetime
+
+
+def test_report_day():
+    at = lambda s: datetime.fromisoformat(s)
+    assert L.report_day(at("2026-12-25 00:00:05"), 0) == date(2026, 12, 24)
+    assert L.report_day(at("2026-12-25 08:30:00"), 0) == date(2026, 12, 24)  # screen was locked at midnight
+    assert L.report_day(at("2026-12-25 12:00:00"), 0) is None
+    assert L.report_day(at("2026-12-24 23:59:59"), 0) is None
+    assert L.report_day(at("2026-12-24 21:00:00"), 20) == date(2026, 12, 24)
+    assert L.report_day(at("2026-12-25 00:00:05"), None) is None
+
+
+def reporting(tmp_path, monkeypatch, **kw):
+    monkeypatch.setattr(L, "REPORTS", tmp_path / "reports.json")
+    live, s, notes = make(tmp_path, monkeypatch, **kw)
+    live.shadow.report = lambda role, day: live.shadow.run_once(role)
+    return live, s, notes
+
+
+DAY = date(2026, 12, 24)
+
+
+def test_report_is_sent_and_marked(tmp_path, monkeypatch):
+    live, s, _ = reporting(tmp_path, monkeypatch)
+    assert live.report("dad", DAY) == "report sent" and len(s.sent) == 1 and L.reported() == {"dad": "2026-12-24"}
+
+
+@pytest.mark.parametrize("rec", [dict(tier=3), dict(needs_reply=False), dict(reply="今天去医院了")])
+def test_report_not_sent_without_owner(rec, tmp_path, monkeypatch):
+    live, s, notes = reporting(tmp_path, monkeypatch, **rec)
+    live.report("dad", DAY); assert s.sent == [] and len(notes) == 1 and L.reported()
+
+
+def test_failed_report_is_not_marked(tmp_path, monkeypatch):
+    live, _, _ = reporting(tmp_path, monkeypatch, fail=True)
+    with pytest.raises(L.Retry): live.report("dad", DAY)
+    assert L.reported() == {"dad": None}

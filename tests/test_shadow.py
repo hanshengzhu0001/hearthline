@@ -33,3 +33,17 @@ def test_plain_links():
 def test_style_presets_exist():
     from wechat_ai.brain import STYLE
     assert {"persuasive", "reassuring"} <= set(STYLE)
+
+
+def test_topics_keep_links_and_skip_private_or_own_messages(monkeypatch):
+    from types import SimpleNamespace
+    from wechat_ai import shadow
+    monkeypatch.setattr(shadow, "article", lambda url: "正文")
+    card = lambda t, k, u: f"<msg><appmsg><title>{t}</title><type>{k}</type><url>{u}</url></appmsg></msg>"
+    msgs = [{"type": "文件/链接/卡片", "content": card("论文解读", 5, "https://a.example/1"), "sender_username": "x"},
+            {"type": "文件/链接/卡片", "content": card("Chat History", 19, "https://a.example/2"), "sender_username": "x"},
+            {"type": "文本", "content": "看这个 https://github.com/a/b", "sender_username": "x"},
+            {"type": "文本", "content": "https://mine.example", "sender_username": "me"}]
+    s = SimpleNamespace(me="me", db=SimpleNamespace(get_messages=lambda u, limit: msgs))
+    out = shadow.Shadow.topics(s, "x")
+    assert "论文解读" in out and "github.com/a/b" in out and "Chat History" not in out and "mine" not in out

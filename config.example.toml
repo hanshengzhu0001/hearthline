@@ -24,3 +24,8 @@ role = "mom"
 name = "Mom's WeChat remark"
 relation = "妈妈"
 style = "reassuring"
+
+# Optional: an unprompted summary of the day, from your own notes, at this local hour.
+# 0 = midnight, about the day that just ended. Leave out for no reports.
+# [daily_report]
+# hour = 0

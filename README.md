@@ -49,7 +49,8 @@ Hearthline is built around that line.
 | **Shadow mode** (draft → human review → zero-send) | ✅ | ❌ | ❌ | ❌ |
 | **Matches on-screen messages to the recipient's DB history before Enter** (beyond a name check) | ✅ 🧪 | ❌ | ❌ | ❌ |
 | Background send (no stolen focus) | ~ only while WeChat is visible | ✅ | ❌ | ~ |
-| Fully local / your own keys | ✅ | ✅ | ✅ | ~ |
+| Chat database stays on your Mac (drafting uses your own OpenAI key) | ✅ | ✅ | ✅ | ~ |
+| Daily report from your notes, with one checked paper | ✅ | ❌ | ❌ | ❌ |
 
 > 🧪 Sending is experimental. WeChat 4.2.1 on our test Mac exposes no accessibility tree, so Hearthline posts events to the WeChat process and checks the window by local OCR. The mouse is never moved. If WeChat is hidden, it comes forward for a few seconds once you are idle, then your app returns ([ADR-0011](docs/adr/0011-live-sending.md)).
 

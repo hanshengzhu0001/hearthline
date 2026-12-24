@@ -1,5 +1,5 @@
 import pytest
-from wechat_ai.screen import WECHAT, NotSafe, ScreenSender, one_line, shows
+from wechat_ai.screen import WECHAT, NotSafe, ScreenSender, listed, one_line, shows
 
 DAD, HIS, OTHER = "wxid_x", ["记得带上那本蓝色的书", "今天会议改到三点了"], ["周末去打球吗", "可以的几点"]
 
@@ -137,3 +137,11 @@ def test_text_rules():
     assert one_line("一\n\n二  三") == "一 二 三"
     long = "".join(chr(0x4E00 + i) for i in range(400))
     assert shows(long[-120:], long) and not shows(long[-20:], long) and not shows("别的", "测试消息")
+
+
+def test_misread_letter_only_helps_to_find_a_long_name():
+    assert listed("filetranster", "filetransfer") and not listed("某大", "某人") and not listed("filetransport", "filetransfer")
+
+
+def test_misread_title_is_still_refused():
+    s, sender = make(open="File Transter", names=("File Transter",)); refused(s, sender, "filehelper")

@@ -15,6 +15,7 @@ import sys
 import time
 from collections import defaultdict, deque
 from contextlib import contextmanager
+from datetime import date, datetime, timedelta
 
 from . import config
 from .courier import Courier
@@ -23,6 +24,8 @@ from .shadow import DRAFTS, QUIET_SECONDS, build
 
 PAUSED = config.STATE / "PAUSED"
 PER_HOUR = 6  # per person; more than this looks like a loop, so ask
+REPORTS = config.STATE / "reports.json"  # role -> last day reported
+CATCH_UP = 12  # hours after the set time in which a missed report (locked screen) is still sent
 TRIES = 3     # per incoming message, then ask
 
 
@@ -34,6 +37,26 @@ def notify(text: str) -> None:
     """A macOS notification. Never contains chat text."""
     text = text.replace("\\", "").replace('"', "")
     subprocess.run(["osascript", "-e", f'display notification "{text}" with title "Hearthline"'], capture_output=True)
+
+
+def report_day(now: datetime, hour: int | None) -> date | None:
+    """The day to report on, if a report is due now. A morning hour reports on the day before."""
+    if hour is None:
+        return None
+    start = now.replace(hour=hour, minute=0, second=0, microsecond=0)
+    if start > now:
+        start -= timedelta(days=1)
+    if now - start >= timedelta(hours=CATCH_UP):
+        return None
+    return start.date() - timedelta(days=1) if hour < 12 else start.date()
+
+
+def reported() -> dict[str, str]:
+    return json.loads(REPORTS.read_text()) if REPORTS.exists() else {}
+
+
+def mark(role: str, day: str | None) -> None:
+    REPORTS.write_text(json.dumps(reported() | {role: day}))
 
 
 @contextmanager
@@ -74,6 +97,24 @@ class Live:
             return "new message arrived, draft dropped"
         return self._deliver(role, rec)
 
+    def report(self, role: str, day: date) -> str:
+        """Send the daily report. Marked before sending, so a crash can lose one but never repeat one."""
+        before = reported().get(role)
+        rec = self.shadow.report(role, day)
+        mark(role, day.isoformat())
+        if not rec["needs_reply"] or not rec["reply"].strip():
+            return self._ask(role, "no report, nothing in the notes")
+        if rec["tier"] >= 3 or rec["forward"] or rec["paper"]:
+            return self._ask(role, "report needs you")
+        if self._newest(role) != rec["seq"]:
+            mark(role, before)
+            return "new message arrived, report postponed"
+        try:
+            return "report " + self._deliver(role, rec)
+        except Retry:
+            mark(role, before)
+            raise
+
     def approve(self, role: str, rec: dict) -> str:
         """Send the exact draft the owner has just read."""
         if self._newest(role) != rec["seq"]:
@@ -99,7 +140,7 @@ class Live:
 
 def watch(live: Live, once: bool) -> None:
     shadow, screen = live.shadow, live.courier._sender.screen
-    tries: dict[tuple[str, int], int] = defaultdict(int)
+    tries: dict[tuple, int] = defaultdict(int)
     done: dict[str, int] = {}
     for role in shadow.ids:  # a draft already waiting for the owner must not change under them
         rec = last_draft(role)
@@ -128,6 +169,26 @@ def watch(live: Live, once: bool) -> None:
                         live.notify(f"{role}: could not reply, needs you")
             if result != "nothing to send" or once:
                 print(time.strftime("%m-%d %H:%M:%S"), role, result, flush=True)
+        day = report_day(datetime.now(), config.report_hour())
+        for role, user in shadow.ids.items() if day and not PAUSED.exists() else ():
+            try:
+                last = shadow.db.get_messages(user, limit=1)
+                if reported().get(role) == day.isoformat() or not last or screen.state()["locked"]:
+                    continue
+                # Answer first: no cheerful report on top of a message that still waits.
+                rec, seq = last_draft(role), last[0]["sort_seq"]
+                if last[0].get("sender_username") != shadow.me and (
+                        done.get(role) != seq or (rec and rec["seq"] == seq and rec["tier"] >= 3)):
+                    continue
+                with lock("send", wait=True):
+                    result = live.report(role, day)
+            except Exception as e:
+                result = f"report {type(e).__name__}"
+                tries[role, day] += 1
+                if tries[role, day] >= TRIES:
+                    mark(role, day.isoformat())
+                    live.notify(f"{role}: report could not be sent")
+            print(time.strftime("%m-%d %H:%M:%S"), role, result, flush=True)
         if once:
             return
         time.sleep(10)

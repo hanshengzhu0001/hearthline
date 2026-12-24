@@ -14,3 +14,4 @@
 - 2026-12-24: A person's chat must match that wxid's newest messages, not only the title, before a send (ADR-0010). Sending to people is still not wired up.
 - 2026-12-24: Owner approved automatic sending for tiers 1-2; tier 3 still asks. Sender now proves recipient and text in one fresh frame (ADR-0011). First real reply sent and confirmed.
 - 2026-12-24: Tier 3 drafts can be approved word for word with `live --approve`; watcher started for both parents (ADR-0012). SIP is on again and reading still works.
+- 2026-12-24: Daily report at midnight, plus one checked paper for contacts who discuss research (ADR-0013). README image no longer says "100% local": drafting and transcription use OpenAI.

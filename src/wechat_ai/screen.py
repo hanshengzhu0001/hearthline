@@ -50,6 +50,11 @@ def shows(box: str, text: str) -> bool:
     return SequenceMatcher(None, seen, want[-len(seen):], autojunk=False).ratio() >= 0.9
 
 
+def listed(seen: str, name: str) -> bool:
+    """For choosing a row to open, not for identity: long names may have one misread letter."""
+    return seen == name or (len(name) >= 8 and len(seen) == len(name) and sum(a != b for a, b in zip(seen, name)) == 1)
+
+
 class Screen:
     """The real screen. Tests use a double with the same methods."""
 
@@ -145,9 +150,12 @@ class ScreenSender:
             if self._is(to, f):
                 return
             if norm("".join(t for *_, t in f["title"])) not in want:
-                rows = [(x, y) for x, y, t in s.frame("chats")["chats"] if norm(t) in want]
+                rows = [(x, y) for x, y, t in s.frame("chats")["chats"] if any(listed(norm(t), n) for n in want)]
                 if len(rows) != 1:
-                    raise NotSafe("recipient is not listed exactly once")
+                    if attempt == 2:
+                        raise NotSafe("recipient is not listed exactly once")
+                    s.sleep(0.8)  # the window may still be drawing
+                    continue
                 s.click(*rows[0])
                 s.sleep(0.7)
             s.scroll_down((SIDEBAR + w) // 2, h // 2)  # it may be scrolled up

@@ -8,11 +8,11 @@ import re
 import sys
 import tempfile
 import time
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from . import config
-from .brain import Brain
+from .brain import EXCHANGE, REPORT, Brain
 from .gate import decide
 from .config import Contact, contacts
 from .knowledge import Knowledge
@@ -115,6 +115,51 @@ class Shadow:
                "incoming": incoming[:3000], "reply": d.reply, "needs_reply": d.needs_reply, "tier": int(g.tier),
                "reasons": g.reasons, "why": d.why, "forward": d.forward and d.forward.model_dump(),
                "paper": paper}
+        return self._save(rec)
+
+    def topics(self, user: str) -> str:
+        """Articles and repos this person shared lately, newest first, without forwarded chats."""
+        out: list[str] = []
+        for m in self.db.get_messages(user, limit=400):
+            text = str(m.get("content") or "")
+            if m.get("sender_username") == self.me or str(m.get("type")) in ("图片", "语音", "音视频通话", "系统消息"):
+                continue
+            card = re.search(r"<title>(.*?)</title>", text, re.S)
+            if card and not re.search(r"<type>5</type>", text):
+                continue  # only links; forwarded chats, quotes and files are private or empty
+            url = re.search(r"https?://[^\s\"'<>\]]+", text)
+            if not url:
+                continue
+            link = url.group().replace("&amp;", "&")
+            item = f"- {card.group(1).strip() if card else text[:200]} {link if len(link) < 200 else ''}"
+            if len(out) < 3:
+                try:
+                    item += f"\n  正文节选：{article(link)[:2500]}"
+                except Exception:
+                    pass
+            out.append(item)
+            if len(out) == 10:
+                break
+        return "\n".join(out)
+
+    def report(self, role: str, day: date) -> dict:
+        """Draft an unprompted summary of `day` from the owner's own notes."""
+        user, c = self.ids[role], self.people[role]
+        msgs = self.db.get_messages(user, limit=30)
+        history = "\n".join(f"{'我' if m.get('sender_username') == self.me else '对方'}：{self.render(m, user, [], False)}"
+                            for m in msgs[::-1])
+        hours = int((datetime.now() - datetime.combine(day, datetime.min.time())).total_seconds() // 3600) + 1
+        task = REPORT.replace("{day}", f"{day:%Y-%m-%d}")
+        if c.style == "persuasive" and (topics := self.topics(user)):
+            task += EXCHANGE.replace("{topics}", topics)
+        d = self.brain.draft(c.relation, c.style, history, "（无）", task=task, hours=hours)
+        g = decide(recipient=user, incoming="", draft=d.reply, model_tier=d.tier, allowlist=frozenset(self.ids.values()))
+        return self._save({"at": datetime.now().isoformat(timespec="seconds"), "role": role, "kind": "report",
+                           "seq": msgs[0]["sort_seq"] if msgs else 0, "incoming": "", "reply": d.reply,
+                           "needs_reply": d.needs_reply, "tier": int(g.tier), "reasons": g.reasons, "why": d.why,
+                           "forward": d.forward and d.forward.model_dump(), "paper": None})
+
+    def _save(self, rec: dict) -> dict:
         with open(os.open(DRAFTS, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         return rec

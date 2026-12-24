@@ -36,6 +36,12 @@ def sources() -> tuple[str, ...]:
     return tuple(_conf().get("knowledge", {}).get("sources", []))
 
 
+def report_hour() -> int | None:
+    """Local hour of the daily report. None (the default) means no reports."""
+    h = _conf().get("daily_report", {}).get("hour")
+    return h if isinstance(h, int) and 0 <= h <= 23 else None
+
+
 MODEL = os.environ.get("WECHAT_AI_MODEL") or _conf().get("model", "gpt-6.2-sol")
 TRANSCRIBE_MODEL = os.environ.get("WECHAT_AI_STT") or _conf().get("stt_model", "gpt-4o-transcribe")
 
