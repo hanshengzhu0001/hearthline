@@ -1,6 +1,8 @@
 <div align="center">
 
-# 🏡 Hearthline
+<img src="docs/img/logo.svg" alt="" width="120">
+
+# Hearthline
 
 ### A guarded, **local-first** AI that handles your family chat on WeChat — and never says anything you wouldn't.
 
@@ -13,6 +15,8 @@
 [![platform](https://img.shields.io/badge/macOS-Apple%20Silicon-lightgrey)](#)
 
 </div>
+
+<p align="center"><img src="docs/img/demo.png" alt="Example chat: three messages from Mom get one reply; a question about money is held for the owner" width="460"></p>
 
 <p align="center"><img src="docs/img/hearthline.png" alt="Hearthline" width="860"></p>
 
