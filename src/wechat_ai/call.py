@@ -129,7 +129,7 @@ class Phone:
 
     def look(self, wid: int, size: tuple[int, int]) -> tuple[list[str], np.ndarray, float]:
         from PIL import Image
-        self.screen._run("wcap", wid, self.png)
+        self.screen._run("wcap", wid, self.png, timeout=4)  # it sometimes hangs; the next look works
         rgb = np.asarray(Image.open(self.png).convert("RGB"))
         rows = self.screen._run("ocr", self.png, size[0], 0, 0, *size).splitlines()
         return [r.split("\t", 3)[3] for r in rows], rgb, rgb.shape[1] / size[0]
@@ -610,6 +610,28 @@ def route(screen) -> None:
     screen._run("audio", *UIDS)
 
 
+def wrong_sound(screen) -> str:
+    """Empty if WeChat's open microphone and speaker are the virtual ones; otherwise what is wrong."""
+    try:
+        now = [tuple(x.split("\t")) for x in screen._run("using").splitlines()]
+    except Exception as e:
+        return f"not known ({type(e).__name__})"
+    return ", ".join(f"{k} is {[u for n, u in now if n == k] or 'closed'}" for k, want in zip(("mic", "speaker"), UIDS)
+                     if want not in [u for n, u in now if n == k])
+
+
+def keep(screen) -> bool:
+    """macOS may switch to a phone's or headset's microphone during a call. Switch back. True if it had to."""
+    try:
+        if tuple(screen._run("audio").strip().split("\t")) == UIDS:
+            return False
+        screen._run("audio", *UIDS)
+        print("sound devices had changed, set back", flush=True)
+        return True
+    except Exception:
+        return False
+
+
 def save(role: str, log: list[dict]) -> Path:
     out = config.STATE / "calls" / f"{datetime.now():%Y%m%d-%H%M%S}-{role}.json"
     out.parent.mkdir(mode=0o700, exist_ok=True)
@@ -648,6 +670,18 @@ def pick_up(phone: Phone, screen, shadow, role: str, ring_seconds: int) -> str:
                     except Exception:
                         continue
                 open_.clear()
+            def check():
+                last = None
+                while not stop.wait(2):
+                    keep(screen)
+                    heard = wrong_sound(screen)
+                    if heard != last:
+                        print("WeChat sound:", heard or "as expected", flush=True)
+                        if heard and last is not None:
+                            notify("call: they may not hear the assistant, please take over")
+                    last = heard
+            checker = threading.Thread(target=check, daemon=True)
+            checker.start()
             t = threading.Thread(target=watch, daemon=True)
             t.start()
             try:
@@ -655,6 +689,7 @@ def pick_up(phone: Phone, screen, shadow, role: str, ring_seconds: int) -> str:
             finally:
                 stop.set()
                 t.join(5)
+                checker.join(5)  # it must not set the devices after they are restored
                 try:
                     phone.press("red")
                 except Exception:

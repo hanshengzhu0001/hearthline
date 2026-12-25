@@ -83,7 +83,13 @@ class Screen:
 
     def frame(self, *names: str, timeout: float = 20) -> dict[str, list[Row]]:
         """Capture once and read the named regions from that single frame."""
-        self._run("cap", self.png)
+        for last in (False, False, True):  # a capture sometimes hangs; asking again works
+            try:
+                self._run("cap", self.png, timeout=4)
+                break
+            except subprocess.TimeoutExpired:
+                if last:
+                    raise NotSafe("cap: no picture of the window") from None
         rs = regions(*self.size)
         out: dict[str, list[Row]] = {n: [] for n in names}
         for line in self._run("ocr", self.png, self.size[0], *(v for n in names for v in rs[n]), timeout=timeout).splitlines():

@@ -8,7 +8,7 @@
 
 *It reads their text, voice, photos and links, drafts a reply grounded in your real life, and refuses to send anything sensitive without you.*
 
-[![tests](https://img.shields.io/badge/tests-131%20passing-brightgreen)](#)
+[![tests](https://img.shields.io/badge/tests-133%20passing-brightgreen)](#)
 [![python](https://img.shields.io/badge/python-3.12-blue)](#)
 [![local-first](https://img.shields.io/badge/data-local--first-success)](#)
 [![license](https://img.shields.io/badge/license-MIT-black)](LICENSE)

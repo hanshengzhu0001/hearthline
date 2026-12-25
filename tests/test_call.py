@@ -195,3 +195,19 @@ def test_headphones_gone_after_the_call_falls_back_to_the_mac(tmp_path, monkeypa
             if pair[0].startswith("ear"): raise RuntimeError
             used.append(pair)
     C.restore(S()); assert used == [tuple(C.BUILT_IN)] and not f.exists()
+
+
+def test_reports_when_wechat_uses_another_microphone():
+    class S:
+        def __init__(self, out): self.out = out
+        def _run(self, _): return self.out
+    good = f"mic\t{C.UIDS[0]}\nspeaker\t{C.UIDS[1]}\n"
+    assert C.wrong_sound(S(good)) == ""
+    assert "mic" in C.wrong_sound(S(good.replace(C.UIDS[0], "BuiltIn"))) and "closed" in C.wrong_sound(S(""))
+
+
+def test_phone_microphone_is_replaced_during_a_call():
+    class S:
+        now = ["iphone", C.UIDS[1]]
+        def _run(self, _, *new): self.now = list(new) or self.now; return "\t".join(self.now)
+    s = S(); assert C.keep(s) and s.now == list(C.UIDS) and not C.keep(s)

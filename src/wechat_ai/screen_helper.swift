@@ -183,6 +183,21 @@ case "audio":
         setStandard(kAudioHardwarePropertyDefaultOutputDevice, a[3])
     }
     print(standard(kAudioHardwarePropertyDefaultInputDevice) + "\t" + standard(kAudioHardwarePropertyDefaultOutputDevice))
+case "using":  // which microphone and speaker WeChat has open right now
+    func ids(_ o: AudioObjectID, _ sel: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope) -> [UInt32] {
+        var at = AudioObjectPropertyAddress(mSelector: sel, mScope: scope, mElement: kAudioObjectPropertyElementMain), n = UInt32(0)
+        guard AudioObjectGetPropertyDataSize(o, &at, 0, nil, &n) == noErr, n >= 4 else { return [] }
+        var v = [UInt32](repeating: 0, count: Int(n) / 4)
+        return AudioObjectGetPropertyData(o, &at, 0, nil, &n, &v) == noErr ? v : []
+    }
+    let all = kAudioObjectPropertyScopeGlobal
+    for p in ids(system, kAudioHardwarePropertyProcessObjectList, all) where ids(p, kAudioProcessPropertyPID, all).first == UInt32(pid) {
+        for (name, run, scope) in [("mic", kAudioProcessPropertyIsRunningInput, kAudioObjectPropertyScopeInput),
+                                   ("speaker", kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeOutput)]
+            where ids(p, run, all).first == 1 {
+            for d in ids(p, kAudioProcessPropertyDevices, scope) { print(name + "\t" + uid(d)) }
+        }
+    }
 case "click":
     click(window(), num(2), num(3))
 case "wclick":

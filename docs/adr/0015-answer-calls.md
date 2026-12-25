@@ -35,3 +35,8 @@ Held health topics get a warmer sentence than other held topics.
 Second real call, same day: green was pressed and the call connected, but the green button in the window's title bar was
 taken for the accept button, so the assistant stayed silent. Title bars are now ignored and a running timer
 with "Hang Up" counts as connected. Sound on a real call is still unconfirmed.
+
+Sound check, same day: on a third call the assistant spoke, but it is not known whether the caller heard it. Offline, WeChat's
+voice input transcribed the cloned voice from the virtual microphone correctly. During a call the default
+devices are now checked every two seconds and set back if macOS switches to a phone or headset, and the owner is told
+if WeChat has another microphone open. Hung window captures are cut off after 4 s and repeated.
