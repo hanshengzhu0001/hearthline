@@ -31,3 +31,7 @@ another desktop was invisible. Now the opening plays from disk while the voice l
 needed to give up, WeChat is brought forward once for a call on another desktop, and the green button is
 pressed until a connected window is seen. Not yet confirmed on a real call.
 Held health topics get a warmer sentence than other held topics.
+
+Second real call, same day: green was pressed and the call connected, but the green button in the window's title bar was
+taken for the accept button, so the assistant stayed silent. Title bars are now ignored and a running timer
+with "Hang Up" counts as connected. Sound on a real call is still unconfirmed.

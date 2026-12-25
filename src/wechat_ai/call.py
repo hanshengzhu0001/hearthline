@@ -16,6 +16,7 @@ import json
 import os
 import queue
 import random
+import re
 import sys
 import tempfile
 import threading
@@ -85,6 +86,8 @@ def button(rgb: np.ndarray, which: str) -> tuple[int, int] | None:
     """Centre of the round green (accept) or red (decline) button, in pixels."""
     r, g, b = (rgb[..., i].astype(int) for i in range(3))
     mask = (g > 150) & (g - r > 80) & (g - b > 40) if which == "green" else (r > 190) & (r - g > 90) & (r - b > 90)
+    if len(mask) > 600:  # a tall window has its own small red and green buttons in the title bar
+        mask[:80] = False
     ys, xs = np.nonzero(mask)
     if len(xs) < 300:
         return None
@@ -93,6 +96,12 @@ def button(rgb: np.ndarray, which: str) -> tuple[int, int] | None:
     if near.mean() < 0.9:  # scattered colour, such as a photo, is not a button
         return None
     return int(xs[near].mean()), int(ys[near].mean())
+
+
+def talking(lines: list[str]) -> bool:
+    """The window shows a call in progress: a running time and a way to hang up."""
+    text = [norm(t).lower() for t in lines]
+    return any("hangup" in t or "挂断" in t for t in text) and any(re.fullmatch(r"\s*\d{1,2}:\d\d(:\d\d)?\s*", t) for t in lines)
 
 
 def ringing(lines: list[str], names: dict[str, str]) -> str | None:
@@ -183,10 +192,10 @@ class Phone:
                 self.screen.sleep(0.5)
                 for wid, size in self.windows().items():
                     try:
-                        _, rgb, _ = self.look(wid, size)
+                        lines, rgb, _ = self.look(wid, size)
                     except Exception:
                         continue
-                    if button(rgb, "red") and not button(rgb, "green"):
+                    if button(rgb, "red") and (talking(lines) or not button(rgb, "green")):
                         self.id = wid  # WeChat may open a new window for the call itself
                         print(f"connected, window {size}", flush=True)
                         return True

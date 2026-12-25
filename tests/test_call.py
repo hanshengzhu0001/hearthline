@@ -178,3 +178,10 @@ def test_call_on_another_desktop_brings_wechat_here_once():
     assert p.incoming() is None; p.uncover(); assert g.fronts == [C.WECHAT] and p.incoming() == "dad"
     g.wins = {7: (*RING[:3], False)}; p.uncover(); assert len(g.fronts) == 1
     g = Glass({7: (["陌生人", RING[0][1]], True, True, False)}); phone(g).uncover(); assert g.fronts == []
+
+
+def test_title_bar_buttons_do_not_hide_a_connected_call():
+    im = np.full((1280, 720, 3), 40, np.uint8)
+    im[27:51, 113:137], im[1080:1150, 325:395] = (40, 200, 64), (250, 81, 81)
+    assert C.button(im, "green") is None and C.button(im, "red") == (359, 1114)
+    assert C.talking(["00:17", "Hang Up"]) and not C.talking(["某人", "Hang Up"]) and not C.talking(["00:17"])
