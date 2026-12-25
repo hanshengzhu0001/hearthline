@@ -8,7 +8,7 @@
 
 *It reads their text, voice, photos and links, drafts a reply grounded in your real life, and refuses to send anything sensitive without you.*
 
-[![tests](https://img.shields.io/badge/tests-119%20passing-brightgreen)](#)
+[![tests](https://img.shields.io/badge/tests-125%20passing-brightgreen)](#)
 [![python](https://img.shields.io/badge/python-3.12-blue)](#)
 [![local-first](https://img.shields.io/badge/data-local--first-success)](#)
 [![license](https://img.shields.io/badge/license-MIT-black)](LICENSE)
@@ -54,7 +54,7 @@ Hearthline is built around that line.
 | **Matches on-screen messages to the recipient's DB history before Enter** (beyond a name check) | ✅ 🧪 | ❌ | ❌ | ❌ |
 | Background send (no stolen focus) | ~ only while WeChat is visible | ✅ | ❌ | ~ |
 | Chat database stays on your Mac (drafting uses your own OpenAI key) | ✅ | ✅ | ✅ | ~ |
-| Daily report from your notes, with one checked paper | ✅ | ❌ | ❌ | ❌ |
+| Daily report from your notes as a PDF: progress table, one checked paper, formulas, chart, links | ✅ | ❌ | ❌ | ❌ |
 | Paper explained on one picture: each formula beside its step, symbol table, chart | ✅ | ❌ | ❌ | ❌ |
 | Answers voice calls, every sentence gated, AI disclosed first | 🧪 simulated only | ❌ | ❌ | ❌ |
 

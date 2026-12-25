@@ -44,4 +44,5 @@ def test_model_sizes_are_not_money():
     from wechat_ai.gate import RULES
     money = RULES["money"].search
     assert not money("约1800万参数的模型") and not money("用了50万张图片")
+    assert not money("8.5 万张无标签全景图") and money("8.5 万块") and money("8.5万，张先生说")
     assert money("给你5万") and money("5万个理由") and money("赚1800万，参数另说") and money("1800万元")

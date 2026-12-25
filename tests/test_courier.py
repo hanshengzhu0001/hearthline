@@ -62,3 +62,32 @@ def test_words_in_a_picture_pass_the_gate():
     send = lambda t: c.deliver(recipient=ME, incoming="在吗", draft="在", model_tier=1, card={"path": "a.png", "text": t})
     assert send("损失函数").card == "sent" and c._sender.calls[-1][0] == "image"
     assert send("请转账").card.startswith("held") and c._sender.calls[-1][0] == "text"
+
+
+DOC = {"path": "a.pdf", "text": "公式和图表", "note": "整理成 PDF 了"}
+
+
+def report(c, doc): return c.deliver(recipient=ME, incoming="", draft="今天的小结", model_tier=2, doc=doc)
+
+
+def test_document_replaces_the_long_text():
+    c = courier(); c._sender.send_file = lambda to, path: c._sender.calls.append(("file", to, path)) or {"verified": True}
+    assert report(c, DOC).doc == "sent"
+    assert c._sender.calls == [("file", ME, "a.pdf"), ("text", ME, "整理成 PDF 了")]
+
+
+def test_text_goes_when_the_document_cannot():
+    c = courier()  # a file that is not confirmed
+    assert report(c, DOC).doc == "not confirmed" and c._sender.calls[-1] == ("text", ME, "今天的小结")
+    c = courier()  # a held document is never sent
+    assert report(c, DOC | {"text": "请转账"}).doc.startswith("held") and c._sender.calls == [("text", ME, "今天的小结")]
+    c = courier()
+    assert report(c, DOC | {"note": ""}).doc.startswith("held") and c._sender.calls == [("text", ME, "今天的小结")]
+
+
+def test_a_failed_note_does_not_repeat_the_document():
+    c = courier(); c._sender.send_file = lambda to, path: {"verified": True}
+    def fail(to, text): raise RuntimeError
+    c._sender.send_text = fail
+    r = report(c, DOC)
+    assert r.sent and "note failed" in r.doc

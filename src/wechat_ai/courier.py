@@ -22,6 +22,7 @@ class Sent:
     attachments: list[Any] = field(default_factory=list)
     dry_run: bool = False
     card: str = ""
+    doc: str = ""
 
 
 class Courier:
@@ -31,7 +32,7 @@ class Courier:
         self.paused = paused
 
     def deliver(self, *, recipient: str, incoming: str, draft: str, model_tier: Any,
-                paper: dict | None = None, card: dict | None = None, dry_run: bool = False,
+                paper: dict | None = None, card: dict | None = None, doc: dict | None = None, dry_run: bool = False,
                 owner_approved: bool = False) -> Sent:
         """`owner_approved`: the owner has read this exact draft and said yes."""
         d = decide(recipient=recipient, incoming=incoming, draft=draft,
@@ -42,6 +43,14 @@ class Courier:
         if dry_run:
             out.dry_run = True
             return out
+        if doc and self._doc(recipient, doc, owner_approved, out):
+            try:  # the document is there: a failure now must not send it twice
+                r = self._sender.send_text(recipient, doc["note"])
+            except Exception as e:
+                out.sent, out.verified, out.doc = True, True, f"sent, note failed: {type(e).__name__}"
+                return out
+            out.sent, out.verified = bool(r.get("sent")), r.get("verified")
+            return out
         r = self._sender.send_text(recipient, draft)
         out.sent = bool(r.get("sent"))
         out.verified = r.get("verified")
@@ -50,6 +59,21 @@ class Courier:
         if out.sent and card:
             out.card = self._card(recipient, card, owner_approved)
         return out
+
+    def _doc(self, recipient: str, doc: dict, owner_approved: bool, out: Sent) -> bool:
+        """Send the document if its words and its note pass the gate. False: send the draft as text instead."""
+        d = decide(recipient=recipient, incoming="", draft=doc.get("note", "") and doc["note"] + "\n" + doc.get("text", ""),
+                   model_tier=2, allowlist=self.allowlist, paused=self.paused)
+        if not d.may_send(owner_approved):
+            out.doc = "held: " + ", ".join(d.reasons)
+            return False
+        try:
+            r = self._sender.send_file(recipient, doc["path"])
+        except Exception as e:
+            out.doc = f"failed: {e if isinstance(e, NotSafe) else type(e).__name__}"
+            return False
+        out.doc = "sent" if r.get("verified") else "not confirmed"
+        return bool(r.get("verified"))
 
     def _card(self, recipient: str, card: dict, owner_approved: bool) -> str:
         """The words in a picture pass the gate too. The text already sent stands without it."""

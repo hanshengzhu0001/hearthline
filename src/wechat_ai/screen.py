@@ -188,6 +188,12 @@ class ScreenSender:
         return self._send(to, lambda: s.paste(path), lambda f: s.box_changed(),
                           lambda m: str(m.get("type")) == "图片", picture=True)
 
+    def send_file(self, to: str, path: str) -> dict:
+        """Pasted like a picture; the database must then show a file with this name."""
+        s, name = self.screen, Path(path).name
+        return self._send(to, lambda: s.paste(path), lambda f: s.box_changed(),
+                          lambda m: name in str(m.get("content") or ""), picture=True)
+
     def _send(self, to: str, put, shown, mine, picture: bool = False) -> dict:
         if to not in self.titles:
             raise NotSafe("recipient not supported on screen")
@@ -239,6 +245,3 @@ class ScreenSender:
             if time.time() >= end:
                 return False
             self.screen.sleep(0.5)
-
-    def send_file(self, to: str, path: str) -> dict:
-        raise NotSafe("files are not supported on screen")

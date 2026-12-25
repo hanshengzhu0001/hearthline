@@ -217,7 +217,8 @@ case "type":
     }
     flush()
 case "paste":
-    guard let png = try? Data(contentsOf: URL(fileURLWithPath: a[2])) else { die("cannot read picture") }
+    let file = URL(fileURLWithPath: a[2])
+    guard let data = try? Data(contentsOf: file) else { die("cannot read file") }
     let board = NSPasteboard.general
     let saved = (board.pasteboardItems ?? []).map { old -> NSPasteboardItem in
         let copy = NSPasteboardItem()
@@ -225,7 +226,7 @@ case "paste":
         return copy
     }
     board.clearContents()
-    board.setData(png, forType: .png)
+    if file.pathExtension == "png" { board.setData(data, forType: .png) } else { board.writeObjects([file as NSURL]) }
     let mine = board.changeCount
     key(9, .maskCommand)
     usleep(1_200_000)

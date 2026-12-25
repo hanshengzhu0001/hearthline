@@ -241,4 +241,4 @@ def make(client, arxiv_id: str) -> dict | None:
     if card is None:
         return None
     out = render(card, arxiv_id, config.STATE / "cards" / f"{arxiv_id}.png")
-    return {"path": str(out), "text": text_of(card), "arxiv_id": arxiv_id}
+    return {"path": str(out), "text": text_of(card), "arxiv_id": arxiv_id, "content": card.model_dump()}

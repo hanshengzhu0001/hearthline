@@ -21,3 +21,4 @@ wechatcli_logs/
 *.pcm
 cards/
 calls/
+reports/

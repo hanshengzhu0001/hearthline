@@ -125,7 +125,7 @@ class Live:
         self.courier.paused = PAUSED.exists()
         try:
             r = self.courier.deliver(recipient=self.shadow.ids[role], incoming=rec["incoming"], draft=rec["reply"],
-                                     model_tier=rec["tier"], card=rec.get("card"), **kw)
+                                     model_tier=rec["tier"], card=rec.get("card"), doc=rec.get("doc"), **kw)
         except NotSafe as e:
             raise Retry(str(e)) from e
         if not r.sent:
@@ -133,6 +133,11 @@ class Live:
         self.times[role].append(self.now())
         if r.card and r.card != "sent":
             self._ask(role, "reply sent, picture " + r.card)
+        if r.doc and r.doc != "sent":
+            print(f"{role}: document {r.doc}", flush=True)
+            self._ask(role, "report sent, but check the PDF")
+        elif r.doc:
+            return "sent as PDF" if r.verified else self._ask(role, "sent, delivery not confirmed")
         return "sent" + (" with picture" if r.card == "sent" else "") if r.verified else self._ask(role, "sent, delivery not confirmed")
 
     def _ask(self, role: str, why: str) -> str:
@@ -219,7 +224,9 @@ def main() -> None:
         if not rec or not rec["reply"].strip():
             raise SystemExit("no draft waiting")
         print(rec["reply"])
-        if rec.get("card"):
+        if rec.get("doc"):
+            print("\nas this PDF:", rec["doc"]["path"], "\nwith this note:", rec["doc"]["note"])
+        elif rec.get("card"):
             print("\nand this picture:", rec["card"]["path"])
         if input("\nSend exactly this? [y/N] ").strip().lower() != "y":
             raise SystemExit("not sent")

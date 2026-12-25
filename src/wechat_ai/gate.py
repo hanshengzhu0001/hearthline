@@ -17,7 +17,7 @@ HARD = {"paused", "recipient_not_allowlisted", "empty_draft"}
 
 # Checked against the incoming message as well as the draft.
 RULES: dict[str, re.Pattern[str]] = {
-    "money": re.compile(r"转账|汇款|打钱|打款|借钱|还钱|学费|银行卡|红包|投资|\d\s*(?:元|块钱|万(?!\s*(?:个|条|张|帧|步|次)?\s*(?:参数|样本|图像|图片|轨迹|训练步|token))|美金|美元)|[$¥￥]\s*\d"),
+    "money": re.compile(r"转账|汇款|打钱|打款|借钱|还钱|学费|银行卡|红包|投资|\d\s*(?:元|块钱|万(?!\s*(?:张|帧|步|(?:个|条|次)?\s*(?:参数|样本|图像|图片|轨迹|token)))|美金|美元)|[$¥￥]\s*\d"),
     "health": re.compile(r"住院|手术|医院|确诊|生病|体检|发烧|胸口|头晕|抑郁"),
     "safety": re.compile(r"报警|警察|出事|车祸|救命|急事|紧急|不想活|自杀"),
     "legal": re.compile(r"签证|身份证|护照|律师|合同|I-?20|\bOPT\b|\bH-?1B\b", re.I),

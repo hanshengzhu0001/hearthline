@@ -18,3 +18,4 @@
 - 2026-12-24: Papers are explained on a picture with formulas beside their steps, checked against the PDF (ADR-0014).
 - 2026-12-24: Voice calls are answered one gated sentence at a time, in the owner's locally cloned voice, disclosed first (ADR-0015). Not yet tried on a real call.
 - 2026-12-24: Owner-written briefings per person feed calls and replies, only when asked (ADR-0015).
+- 2026-12-25: The daily report goes as a PDF with tables, formulas, a chart and links; text is the fallback (ADR-0016).

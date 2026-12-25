@@ -168,3 +168,10 @@ def test_late_redraw_is_checked_again():
         s.on_commit = None; s.box += " "
     s, sender = make(on_commit=redraw); s.paste = lambda p: s.type("<picture>")
     sender.send_image(DAD, "a.png"); assert len(s.sent) == 1
+
+
+def test_file_is_confirmed_by_its_name():
+    s, sender = make(); s.paste = lambda p: s.type("[file] " + p.split("/")[-1])
+    assert sender.send_file(DAD, "/x/report.pdf")["verified"] and s.sent == [("某人", "[file] report.pdf")]
+    s, sender = make(); s.paste = lambda p: s.type("[file] other.pdf")
+    assert not sender.send_file(DAD, "/x/report.pdf")["verified"]
