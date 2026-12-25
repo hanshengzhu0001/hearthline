@@ -34,6 +34,7 @@ class Fake:
         return {n: [(180, 80 + 65 * i, t) for i, t in enumerate(self.seen[n]) if t] for n in names}
     def click(self, x, y):
         if x < 300: self.chat = self.names[(y - 80) // 65]
+    def scroll_up(self, x, y): self.names = getattr(self, "above", self.names)
     def scroll_down(self, x, y): self.scrolled = False
     def type(self, t):
         self.log.append("type"); self.box = t
@@ -175,3 +176,8 @@ def test_file_is_confirmed_by_its_name():
     assert sender.send_file(DAD, "/x/report.pdf")["verified"] and s.sent == [("某人", "[file] report.pdf")]
     s, sender = make(); s.paste = lambda p: s.type("[file] other.pdf")
     assert not sender.send_file(DAD, "/x/report.pdf")["verified"]
+
+
+def test_scrolled_chat_list_is_brought_back():
+    s, sender = make(names=("别人",)); s.above = ("某人", "File Transfer")
+    assert sender.send_text(DAD, "测试消息")["sent"] and s.sent[0][0] == "某人"

@@ -111,6 +111,7 @@ class Screen:
 
     def click(self, x: int, y: int) -> None: self._run("click", x, y)
     def scroll_down(self, x: int, y: int) -> None: self._run("scroll", x, y, -2000)
+    def scroll_up(self, x: int, y: int) -> None: self._run("scroll", x, y, 2000)
     def type(self, text: str) -> None: self._run("type", stdin=text)
     def paste(self, path: str) -> None: self._run("paste", path)
     def front(self, bundle: str) -> None: self._run("front", bundle)
@@ -170,6 +171,14 @@ class ScreenSender:
                 if len(rows) != 1:
                     if attempt == 2:
                         raise NotSafe("recipient is not listed exactly once")
+                    seen = None
+                    for _ in range(0 if rows else 15):  # the owner may have scrolled the chat list
+                        s.scroll_up(180, h // 2)
+                        s.sleep(0.3)
+                        now = [t for *_, t in s.frame("chats")["chats"]]
+                        if now == seen or any(listed(norm(t), n) for t in now for n in want):
+                            break
+                        seen = now
                     s.sleep(0.8)  # the window may still be drawing
                     continue
                 s.click(*rows[0])
@@ -193,6 +202,47 @@ class ScreenSender:
         s = self.screen
         return self._send(to, lambda: s.paste(path), lambda f: s.box_changed(),
                           lambda m: str(m.get("type")) == "图片", picture=True)
+
+    def send_voice(self, to: str, pcm: bytes) -> dict:
+        """Record a voice message from the virtual microphone. It is sent only if WeChat listens to that microphone
+        and the open chat is still the recipient; otherwise the recording is cancelled."""
+        from . import call
+        if to not in self.titles:
+            raise NotSafe("recipient not supported on screen")
+        if call.RESTORE.exists():
+            raise NotSafe("a call is using the sound devices")
+        s = self.screen
+        with self._visible():
+            self.open(to)
+            if norm("".join(t for *_, t in s.frame("box")["box"])) not in PLACEHOLDERS:
+                raise NotSafe("input box is not empty")
+            before = {m["sort_seq"] for m in self.db.get_messages(to, limit=30)}
+            w, h = s.size
+            started = sent = False
+            try:
+                call.route(s)
+                s.sleep(0.5)
+                with call.Sound(None, call.MIC) as sound:
+                    s.click(w - 101, h - 34)
+                    started = True
+                    s.sleep(0.8)
+                    if f"mic\t{call.UIDS[0]}" not in s._run("using"):
+                        raise NotSafe("WeChat is not listening to the virtual microphone")
+                    for block in call.blocks([pcm]):
+                        sound.write(block)
+                    s.sleep(0.4)
+                    if not self._is(to, s.frame("title", "pane")):
+                        raise NotSafe("open chat is not the recipient")
+                    s.click(w - 42, h - 38)
+                    sent = True
+            finally:
+                if started and not sent:
+                    s.click(w - 244, h - 38)
+                call.restore(s)
+            verified = self._arrived(to, lambda m: str(m.get("type")) == "语音", before)
+            if "mic\t" in s._run("using"):
+                s.click(w - 244, h - 38)  # never leave a recording running
+            return {"sent": True, "verified": verified}
 
     def send_file(self, to: str, path: str) -> dict:
         """Pasted like a picture; the database must then show a file with this name."""

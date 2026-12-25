@@ -91,3 +91,15 @@ def test_a_failed_note_does_not_repeat_the_document():
     c._sender.send_text = fail
     r = report(c, DOC)
     assert r.sent and "note failed" in r.doc
+
+
+def test_voice_reply_discloses_and_never_falls_back_to_text():
+    from wechat_ai.courier import INTRO
+    from wechat_ai.screen import NotSafe
+    c = courier(); c._sender.send_voice = lambda to, pcm: c._sender.calls.append(("voice", to, pcm)) or {"sent": True, "verified": True}
+    say = lambda draft, voice=lambda t: t: c.deliver(recipient=ME, incoming="在吗", draft=draft, model_tier=1, voice=voice)
+    assert say("在的").sent and c._sender.calls == [("voice", ME, INTRO + "在的")] and "AI" in INTRO
+    assert not say("给您转账").sent and len(c._sender.calls) == 1
+    def fail(t): raise NotSafe("x")
+    with pytest.raises(NotSafe): say("在的", fail)
+    assert len(c._sender.calls) == 1

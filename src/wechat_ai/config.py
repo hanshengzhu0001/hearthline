@@ -54,6 +54,11 @@ def calls() -> tuple[tuple[str, ...], int]:
     return tuple(c.get("roles", [])), max(5, int(c.get("ring_seconds", 15)))
 
 
+def voice_replies() -> tuple[str, ...]:
+    """Roles who get voice messages instead of text."""
+    return tuple(_conf().get("voice_replies", {}).get("roles", []))
+
+
 def call_voice() -> dict:
     """voice_sample (a WAV in STATE/voice) and voice_text (its words) select the owner's own voice, made on
     this Mac. Otherwise `voice` names a stock voice."""

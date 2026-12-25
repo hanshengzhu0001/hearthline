@@ -75,8 +75,9 @@ def last_draft(role: str) -> dict | None:
 
 
 class Live:
-    def __init__(self, shadow, courier: Courier, notify=notify, now=time.time):
+    def __init__(self, shadow, courier: Courier, notify=notify, now=time.time, speak=None):
         self.shadow, self.courier, self.notify, self.now = shadow, courier, notify, now
+        self.speak = speak  # text -> sound, for people who get voice messages
         self.times: dict[str, deque] = defaultdict(deque)
 
     def _newest(self, role: str) -> int:
@@ -123,6 +124,8 @@ class Live:
 
     def _deliver(self, role: str, rec: dict, **kw) -> str:
         self.courier.paused = PAUSED.exists()
+        if self.speak and role in config.voice_replies() and rec.get("kind") != "report":
+            kw["voice"] = self.speak
         try:
             r = self.courier.deliver(recipient=self.shadow.ids[role], incoming=rec["incoming"], draft=rec["reply"],
                                      model_tier=rec["tier"], card=rec.get("card"), doc=rec.get("doc"), **kw)
@@ -218,7 +221,9 @@ def main() -> None:
     os.umask(0o077)
     shadow = build()
     people = {shadow.ids[r]: c.name for r, c in shadow.people.items()}
-    live = Live(shadow, Courier(ScreenSender(shadow.db, people=people), frozenset(people)))
+    from .call import spoken
+    speak = lambda text: spoken(shadow.brain.client, text)
+    live = Live(shadow, Courier(ScreenSender(shadow.db, people=people), frozenset(people)), speak=speak)
     if args.approve:
         rec = last_draft(args.approve)
         if not rec or not rec["reply"].strip():

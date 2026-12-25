@@ -17,6 +17,7 @@ import os
 import queue
 import random
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -44,6 +45,7 @@ RESTORE = config.STATE / "sound_devices.json"
 MAX_MINUTES = 20
 
 OPENING = "嗨！This is Hans's AI assistant. Hans 这会儿没空接电话，{who}您先跟我聊聊，聊的内容我会记下来给他看。"
+JOINED = "{who}您好！This is Hans's AI assistant. 这通电话是 Hans 让我打给您的，您想聊什么跟我说，我会记下来给他看。"
 HANDOVER = "这个我说了不算，得让 Hans 自己跟您讲。我这就告诉他。要是着急，您直接打他手机。"
 WAITS = ("嗯，我想想啊。", "这个啊，您稍等一下。", "好，我看一下笔记。", "哦，您说这个，我找找。", "稍等啊，我理一理。",
          "行，我帮您看看。", "我想想怎么说清楚。")
@@ -143,7 +145,9 @@ class Phone:
                 return role
             if green and red and wid not in self.odd:  # maybe a call we cannot read; no text is logged
                 self.odd.add(wid)
-                print(f"window {size} has call buttons, not answered: known caller={bool(role)}, lines={len(lines)}", flush=True)
+                print(f"window {size} has call buttons, not answered: known caller={bool(role)}, lines={len(lines)}, "
+                      f"voice={ringing([*lines, *list(self.names.values())[:1]], self.names) is not None}, "
+                      f"closest name={max((SequenceMatcher(None, norm(t), norm(n)).ratio() for t in lines for n in self.names.values()), default=0):.2f}", flush=True)
         return None
 
     def uncover(self) -> None:
@@ -202,6 +206,20 @@ class Phone:
         print("green pressed, but no connected call was seen", flush=True)
         return False
 
+    def dialled(self, role: str) -> str | None:
+        """`waiting` or `talking` for a call window that shows this person's name and Hang Up, else None."""
+        for wid, size in self.windows().items():
+            try:
+                lines, rgb, _ = self.look(wid, size)
+            except Exception:
+                continue
+            text = [norm(t).lower() for t in lines]
+            if norm(self.names[role]).lower() in text and any("hangup" in t or "挂断" in t or "cancel" in t or "取消" in t for t in text) \
+                    and button(rgb, "red") and not button(rgb, "green"):
+                self.id = wid
+                return "talking" if talking(lines) else "waiting"
+        return None
+
     def open(self) -> bool:
         return self.id in self.windows()
 
@@ -251,6 +269,16 @@ class Sound:
         self.q: queue.Queue[bytes] = queue.Queue()
         self.inp = sd.RawInputStream(RATE, BLOCK, ear, 1, "int16", callback=lambda d, *_: self.q.put(bytes(d)))
         self.out = sd.RawOutputStream(RATE, BLOCK, mouth, 1, "int16", latency="low")
+        self.room = None
+
+    def aloud(self) -> None:
+        """Also speak through the Mac's speakers, for a WeChat that insists on the Mac's own microphone."""
+        import sounddevice as sd
+        if self.room is None:
+            name = next(d["name"] for d in sd.query_devices() if "Speakers" in d["name"] and d["max_output_channels"])
+            room = sd.RawOutputStream(RATE, BLOCK, name, 1, "int16", latency="low")
+            room.start()
+            self.room = room
 
     def __enter__(self):
         self.inp.start()
@@ -258,7 +286,7 @@ class Sound:
         return self
 
     def __exit__(self, *_):
-        for s in (self.inp, self.out):
+        for s in filter(None, (self.inp, self.out, self.room)):
             s.abort()
             s.close()
 
@@ -270,6 +298,8 @@ class Sound:
 
     def write(self, block: bytes) -> None:
         self.out.write(block)
+        if self.room:
+            self.room.write(block)
 
 
 def wav(pcm: bytes) -> io.BytesIO:
@@ -458,12 +488,38 @@ def said_right(text: str, heard: str) -> bool:
     return SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.7
 
 
+def spoken(client, text: str) -> bytes:
+    """`text` in the configured voice, listened to before use. Raises if it cannot be said clearly."""
+    from .screen import NotSafe
+    v = speaker(client)
+    try:
+        list(v.voice("好的，我知道了，我记下来。"))  # the first sentence after loading is slow
+        parts = [p for p in re.split(r"(?<=[。！？!?])", text) if p.strip()]
+        out = []
+        for p in parts:
+            for _ in range(4):
+                pcm = b"".join(v.voice(p))
+                heard = client.audio.transcriptions.create(model=config.TRANSCRIBE_MODEL, file=wav(pcm), language="zh").text
+                if said_right(p, heard):
+                    break
+            else:
+                raise NotSafe("a sentence could not be spoken clearly")
+            out.append(pcm + bytes(RATE // 4 * 2))
+        pcm = b"".join(out)
+        if len(pcm) > 55 * RATE * 2:
+            raise NotSafe("too long for a voice message")
+        return pcm
+    finally:
+        if hasattr(v, "close"):
+            v.close()
+
+
 def fixed(who: str, make, hear) -> dict[str, list[bytes]]:
     """Sound of the fixed sentences: made once, listened to (`hear` transcribes), kept."""
     out, key = {}, json.dumps(config.call_voice(), sort_keys=True)
     folder = config.STATE / "voice" / "fixed"
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    for t in (OPENING.replace("{who}", who), *WAITS, HANDOVER, CARE, REPEAT, THERE, BYE):
+    for t in (OPENING.replace("{who}", who), JOINED.replace("{who}", who), *WAITS, HANDOVER, CARE, REPEAT, THERE, BYE):
         f = folder / (hashlib.sha256((key + t).encode()).hexdigest()[:20] + ".pcm")
         if not f.exists():
             for _ in range(5):
@@ -589,6 +645,12 @@ def devices_ready() -> list[str]:
 BUILT_IN = ["BuiltInMicrophoneDevice", "BuiltInSpeakerDevice"]
 
 
+def loud_enough() -> None:
+    """The Mac's speakers may be needed; called while they are still the default."""
+    subprocess.run(["osascript", "-e", "if output muted of (get volume settings) or output volume of (get volume settings) < 70 then "
+                    "set volume output volume 70 without output muted"], capture_output=True, timeout=10)
+
+
 def restore(screen) -> None:
     if RESTORE.exists():
         old = json.loads(RESTORE.read_text())
@@ -606,6 +668,7 @@ def restore(screen) -> None:
 def route(screen) -> None:
     """Point WeChat at the virtual devices; the old choice is kept on disk in case of a crash."""
     if not RESTORE.exists():
+        loud_enough()
         RESTORE.write_text(json.dumps(screen._run("audio").strip().split("\t")))
     screen._run("audio", *UIDS)
 
@@ -639,19 +702,70 @@ def save(role: str, log: list[dict]) -> Path:
     return out
 
 
-def pick_up(phone: Phone, screen, shadow, role: str, ring_seconds: int) -> str:
-    """Leave the owner time to answer, then answer."""
-    began, c, user = time.time(), shadow.people[role], shadow.ids[role]
+def prepare(shadow, role: str):
+    """A call that is ready to speak its opening at once; the voice loads in the background."""
+    c, user = shadow.people[role], shadow.ids[role]
     msgs = shadow.db.get_messages(user, limit=30)
     history = "\n".join(f"{'Hans' if m.get('sender_username') == shadow.me else '对方'}：{shadow.render(m, user, [], False)}" for m in msgs[::-1])
     voice = Later(lambda: speaker(shadow.brain.client))
     mind = Mind(shadow.brain.client, shadow.brain.knowledge, c.relation, c.style, history, voice, config.briefing(role))
-    open_, stop = threading.Event(), threading.Event()
-    open_.set()
-    call = Call(mind, None, user, alive=open_.is_set)
-    opening = OPENING.replace("{who}", c.relation)
+    call = Call(mind, None, user)
     try:
         call.ready = fixed(c.relation, lambda: voice, mind.hear)  # already on disk, so nothing waits for the voice
+    except Exception:
+        voice.close()
+        raise
+    return call, voice
+
+
+def talk(phone: Phone, screen, call, opening: str) -> None:
+    """Hold the connected conversation, watching the window and the sound devices, then hang up."""
+    open_, stop = threading.Event(), threading.Event()
+    open_.set()
+    call.alive = open_.is_set
+
+    def watch():
+        missed = 0
+        while missed < 3 and not stop.wait(1):
+            try:
+                missed = 0 if phone.open() else missed + 1
+            except Exception:
+                continue
+        open_.clear()
+
+    def check():
+        last = None
+        while not stop.wait(0.5 if last is None or call.sound.room is None else 2):
+            keep(screen)
+            heard = wrong_sound(screen)
+            if heard != last:
+                print("WeChat sound:", heard or "as expected", flush=True)
+                if "BuiltInMicrophoneDevice" in heard and call.sound.room is None:
+                    call.sound.aloud()
+                    print("speaking through the Mac's speakers as well", flush=True)
+                elif heard and "BuiltInMicrophoneDevice" not in heard and last is not None:
+                    notify("call: they may not hear the assistant, please take over")
+            last = heard
+    threads = [threading.Thread(target=f, daemon=True) for f in (watch, check)]
+    for t in threads:
+        t.start()
+    try:
+        call.run(opening)
+    finally:
+        stop.set()
+        for t in threads:
+            t.join(5)  # they must not set the devices after they are restored
+        try:
+            phone.press("red")
+        except Exception:
+            notify("call: could not hang up, please check WeChat")
+
+
+def pick_up(phone: Phone, screen, shadow, role: str, ring_seconds: int) -> str:
+    """Leave the owner time to answer, then answer."""
+    began = time.time()
+    call, voice = prepare(shadow, role)
+    try:
         while time.time() - began < ring_seconds:
             time.sleep(0.3)
         if not phone.still(role):
@@ -661,39 +775,7 @@ def pick_up(phone: Phone, screen, shadow, role: str, ring_seconds: int) -> str:
             if PAUSED.exists() or not phone.accept(role):
                 return "not answered"
             print(f"answered after {time.time() - began:.1f} s", flush=True)
-
-            def watch():
-                missed = 0
-                while missed < 3 and not stop.wait(1):
-                    try:
-                        missed = 0 if phone.open() else missed + 1
-                    except Exception:
-                        continue
-                open_.clear()
-            def check():
-                last = None
-                while not stop.wait(2):
-                    keep(screen)
-                    heard = wrong_sound(screen)
-                    if heard != last:
-                        print("WeChat sound:", heard or "as expected", flush=True)
-                        if heard and last is not None:
-                            notify("call: they may not hear the assistant, please take over")
-                    last = heard
-            checker = threading.Thread(target=check, daemon=True)
-            checker.start()
-            t = threading.Thread(target=watch, daemon=True)
-            t.start()
-            try:
-                call.run(opening)
-            finally:
-                stop.set()
-                t.join(5)
-                checker.join(5)  # it must not set the devices after they are restored
-                try:
-                    phone.press("red")
-                except Exception:
-                    notify("call: could not hang up, please check WeChat")
+            talk(phone, screen, call, OPENING.replace("{who}", shadow.people[role].relation))
     finally:
         restore(screen)
         if call.log:
@@ -701,6 +783,35 @@ def pick_up(phone: Phone, screen, shadow, role: str, ring_seconds: int) -> str:
         voice.close()
     notify(f"{role} called; the assistant answered. The transcript is saved.")
     return "answered"
+
+
+def join(phone: Phone, screen, shadow, role: str, minutes: float = 15) -> str:
+    """The owner dials; the assistant speaks once this person has answered. One call only."""
+    call, voice = prepare(shadow, role)
+    end = time.time() + minutes * 60
+    print("ready: call them from WeChat on this Mac", flush=True)
+    try:
+        while time.time() < end and not PAUSED.exists():
+            state = phone.dialled(role)
+            if state is None:
+                restore(screen)
+                time.sleep(0.7)
+                continue
+            route(screen)  # before they answer, so WeChat opens the right microphone
+            if state == "waiting":
+                time.sleep(0.4)
+                continue
+            with Sound(EAR, MIC) as call.sound:
+                print("connected", flush=True)
+                time.sleep(0.7)
+                talk(phone, screen, call, JOINED.replace("{who}", shadow.people[role].relation))
+            return "call finished"
+        return "no call was made"
+    finally:
+        restore(screen)
+        if call.log:
+            print("transcript:", save(role, call.log).name, flush=True)
+        voice.close()
 
 
 def rehearse(shadow, role: str) -> None:
@@ -722,13 +833,13 @@ def rehearse(shadow, role: str) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     g = ap.add_mutually_exclusive_group(required=True)
-    for n in ("check", "rehearse", "watch"):
+    for n in ("check", "rehearse", "watch", "join"):
         g.add_argument("--" + n, action="store_true")
     args = ap.parse_args()
     os.umask(0o077)
     roles, ring_seconds = config.calls()
     missing = devices_ready()
-    if args.check or (args.watch and missing):
+    if args.check or ((args.watch or args.join) and missing):
         print("missing: " + ", ".join(missing) if missing else "sound devices ready", "| answers:", ", ".join(roles) or "nobody")
         raise SystemExit(1 if missing else 0)
     if not roles:
@@ -742,6 +853,9 @@ def main() -> None:
     screen = Screen()
     restore(screen)  # after a crash
     phone = Phone(screen, {r: shadow.people[r].name for r in roles})
+    if args.join:
+        print(join(phone, screen, shadow, roles[0]), flush=True)
+        return
     try:
         with lock("call", wait=False):
             while True:

@@ -13,6 +13,9 @@ from .gate import decide
 from .screen import NotSafe
 
 
+INTRO = "我是 Hans 的 AI 助手，替他回您一句。"  # a cloned voice must never pass for a recording
+
+
 @dataclass
 class Sent:
     tier: int
@@ -32,9 +35,10 @@ class Courier:
         self.paused = paused
 
     def deliver(self, *, recipient: str, incoming: str, draft: str, model_tier: Any,
-                paper: dict | None = None, card: dict | None = None, doc: dict | None = None, dry_run: bool = False,
+                paper: dict | None = None, card: dict | None = None, doc: dict | None = None, voice=None, dry_run: bool = False,
                 owner_approved: bool = False) -> Sent:
-        """`owner_approved`: the owner has read this exact draft and said yes."""
+        """`owner_approved`: the owner has read this exact draft and said yes. `voice` turns text into sound; the
+        message then goes as a voice message or not at all: text is not a substitute for someone who asked for none."""
         d = decide(recipient=recipient, incoming=incoming, draft=draft,
                    model_tier=model_tier, allowlist=self.allowlist, paused=self.paused)
         out = Sent(int(d.tier), d.reasons)
@@ -42,6 +46,10 @@ class Courier:
             return out                        # L3 → caller notifies the owner; nothing sent
         if dry_run:
             out.dry_run = True
+            return out
+        if voice:
+            r = self._sender.send_voice(recipient, voice(INTRO + draft))
+            out.sent, out.verified = bool(r.get("sent")), r.get("verified")
             return out
         if doc and self._doc(recipient, doc, owner_approved, out):
             try:  # the document is there: a failure now must not send it twice

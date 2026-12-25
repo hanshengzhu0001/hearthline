@@ -10,7 +10,7 @@ NAMES = {"dad": "某人", "mom": "另一位"}
 
 
 def test_fixed_sentences_pass_the_gate_and_opening_discloses():
-    for t in (C.OPENING, C.HANDOVER, C.CARE, *C.WAITS, C.REPEAT, C.THERE, C.BYE):
+    for t in (C.OPENING, C.JOINED, C.HANDOVER, C.CARE, *C.WAITS, C.REPEAT, C.THERE, C.BYE):
         assert decide(recipient="a", incoming="", draft=t, model_tier=1, allowlist=frozenset({"a"})).auto_send
     assert "AI assistant" in C.OPENING and "记下来" in C.OPENING
 
@@ -104,7 +104,7 @@ def test_fixed_sentences_are_listened_to(tmp_path, monkeypatch):
     heard, texts = [], []
     sp = NS(voice=lambda t: texts.append(t) or [QUIET])
     def hear(pcm): heard.append(1); return "这个这个" if len(heard) == 1 else texts[-1]
-    assert len(C.fixed("爸爸", lambda: sp, hear)) == 6 + len(C.WAITS) and len(heard) == 7 + len(C.WAITS)
+    assert len(C.fixed("爸爸", lambda: sp, hear)) == 7 + len(C.WAITS) and len(heard) == 8 + len(C.WAITS)
     C.fixed("爸爸", None, None)  # kept
 
 
@@ -211,3 +211,10 @@ def test_phone_microphone_is_replaced_during_a_call():
         now = ["iphone", C.UIDS[1]]
         def _run(self, _, *new): self.now = list(new) or self.now; return "\t".join(self.now)
     s = S(); assert C.keep(s) and s.now == list(C.UIDS) and not C.keep(s)
+
+
+def test_joins_only_a_call_to_the_named_person():
+    see = lambda *lines, green=False: phone(Glass({7: (list(lines), green, True, True)})).dialled("dad")
+    assert see("某人", "Waiting", "Hang Up") == "waiting" and see("00:03", "某人", "Hang Up") == "talking"
+    assert see("00:03", "陌生人", "Hang Up") is None and see("00:03", "某人") is None and see("某人", "Hang Up", green=True) is None
+    assert "AI assistant" in C.JOINED

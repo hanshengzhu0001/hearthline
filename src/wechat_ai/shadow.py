@@ -12,7 +12,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from . import card, config, digest
-from .brain import BRIEFING, EXCHANGE, REPORT, Brain
+from .brain import BRIEFING, EXCHANGE, REPORT, SPOKEN, Brain
 from .gate import decide
 from .config import Contact, contacts
 from .knowledge import Knowledge
@@ -101,7 +101,7 @@ class Shadow:
         incoming = "\n".join(self.render(m, user, images, True) for m in new)
         c = self.people[role]
         d = self.brain.draft(c.relation, c.style, history, incoming, tuple(images[-6:]),
-                             task=self.briefing(role))
+                             task=self.briefing(role) + (SPOKEN if role in config.voice_replies() else ""))
         paper = None
         if d.paper_arxiv_id:
             try:
