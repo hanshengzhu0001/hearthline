@@ -40,9 +40,9 @@ func window() -> (id: UInt32, frame: CGRect, onscreen: Bool) {
     return w
 }
 
-func others() -> [(id: UInt32, frame: CGRect, onscreen: Bool)] {
+func others(_ hidden: Bool = false) -> [(id: UInt32, frame: CGRect, onscreen: Bool)] {
     let main = window().id
-    let all = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+    let all = CGWindowListCopyWindowInfo(hidden ? .optionAll : .optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
     return all.compactMap { d in
         guard d["kCGWindowOwnerPID"] as? Int32 == pid, let id = d["kCGWindowNumber"] as? UInt32, id != main,
               let b = d["kCGWindowBounds"] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b),
@@ -172,9 +172,9 @@ case "ocr":
         }
     }
 case "windows":
-    for w in others() { print(w.id, Int(w.frame.width), Int(w.frame.height)) }
+    for w in others(a.count > 2) { print(w.id, Int(w.frame.width), Int(w.frame.height)) }
 case "wcap":
-    guard let w = others().first(where: { Double($0.id) == num(2) }) else { die("window is gone") }
+    guard let w = others(true).first(where: { Double($0.id) == num(2) }) else { die("window is gone") }
     guard let png = NSBitmapImageRep(cgImage: capture(w.id)).representation(using: .png, properties: [:]) else { die("encode failed") }
     try png.write(to: URL(fileURLWithPath: a[3]))
 case "audio":

@@ -34,6 +34,7 @@ from . import config
 from .gate import decide
 from .identity import norm
 from .live import PAUSED, lock, notify
+from .screen import WECHAT
 
 RATE, BLOCK = 24000, 480          # 20 ms blocks of 16-bit mono
 MIC, EAR = "BlackHole 2ch", "BlackHole 16ch"  # what WeChat hears; what WeChat plays
@@ -45,6 +46,7 @@ OPENING = "嗨！This is Hans's AI assistant. Hans 这会儿没空接电话，{w
 HANDOVER = "这个我说了不算，得让 Hans 自己跟您讲。我这就告诉他。要是着急，您直接打他手机。"
 WAITS = ("嗯，我想想啊。", "这个啊，您稍等一下。", "好，我看一下笔记。", "哦，您说这个，我找找。", "稍等啊，我理一理。",
          "行，我帮您看看。", "我想想怎么说清楚。")
+CARE = "身体最要紧，您先好好休息。这个我马上转告 Hans，请他亲自跟您聊。"
 REPEAT = "哎，刚才没听清，您再说一遍？"
 THERE = "喂，您还在吗？"
 BYE = "那先这样，我跟 Hans 说您来过电话。您多保重，拜拜！"
@@ -109,12 +111,12 @@ class Phone:
     """WeChat's call window, found by its text and buttons."""
 
     def __init__(self, screen, names: dict[str, str]):
-        self.screen, self.names, self.id, self.odd = screen, names, None, set()
+        self.screen, self.names, self.id, self.odd, self.tried = screen, names, None, set(), set()
         self.dir = tempfile.TemporaryDirectory()
         self.png = f"{self.dir.name}/call.png"
 
-    def windows(self) -> dict[int, tuple[int, int]]:
-        return {int(i): (int(w), int(h)) for i, w, h in (x.split() for x in self.screen._run("windows").splitlines())}
+    def windows(self, *hidden: str) -> dict[int, tuple[int, int]]:
+        return {int(i): (int(w), int(h)) for i, w, h in (x.split() for x in self.screen._run("windows", *hidden).splitlines())}
 
     def look(self, wid: int, size: tuple[int, int]) -> tuple[list[str], np.ndarray, float]:
         from PIL import Image
@@ -135,16 +137,61 @@ class Phone:
                 print(f"window {size} has call buttons, not answered: known caller={bool(role)}, lines={len(lines)}", flush=True)
         return None
 
-    def press(self, which: str) -> bool:
+    def uncover(self) -> None:
+        """A call can ring on another desktop. Bring WeChat here once per window, then look again."""
+        for wid, size in self.windows("all").items():
+            if wid in self.tried or wid in self.windows():
+                continue
+            try:
+                lines, rgb, _ = self.look(wid, size)
+            except Exception:
+                continue
+            if ringing(lines, self.names) and button(rgb, "green") and button(rgb, "red"):
+                self.tried.add(wid)  # it may be the leftover of an old call
+                self.screen.front(WECHAT)
+                self.screen.sleep(1)
+                return
+
+    def still(self, role: str, looks: int = 4) -> bool:
+        """Is `role` still ringing? One bad frame is not the end of a call."""
+        for _ in range(looks):
+            try:
+                if self.incoming() == role:
+                    return True
+            except Exception:
+                pass
+            self.screen.sleep(0.4)
+        return False
+
+    def press(self, which: str, role: str | None = None) -> bool:
         size = self.windows().get(self.id)
         if not size:
             return False
         lines, rgb, k = self.look(self.id, size)
         at = button(rgb, which)
-        if not at or (which == "green" and not ringing(lines, self.names)):
+        if not at or (which == "green" and ringing(lines, self.names) != role):
             return False
         self.screen._run("wclick", self.id, at[0] / k, at[1] / k)
         return True
+
+    def accept(self, role: str) -> bool:
+        """Press green until the call is connected: a window with a red button and no green one."""
+        for _ in range(4):
+            if not self.still(role) or not self.press("green", role):
+                return False
+            for _ in range(6):
+                self.screen.sleep(0.5)
+                for wid, size in self.windows().items():
+                    try:
+                        _, rgb, _ = self.look(wid, size)
+                    except Exception:
+                        continue
+                    if button(rgb, "red") and not button(rgb, "green"):
+                        self.id = wid  # WeChat may open a new window for the call itself
+                        print(f"connected, window {size}", flush=True)
+                        return True
+        print("green pressed, but no connected call was seen", flush=True)
+        return False
 
     def open(self) -> bool:
         return self.id in self.windows()
@@ -268,6 +315,29 @@ class Mind:
         return self.speaker.voice(text)
 
 
+class Later:
+    """A voice that loads while the phone rings and the opening plays. A first sentence is spoken to nobody: it is slow."""
+
+    def __init__(self, make):
+        def load():
+            v = make()
+            list(v.voice("好的，我知道了，我记下来。"))
+            return v
+        self.pool = ThreadPoolExecutor(1)
+        self.job = self.pool.submit(load)
+
+    def voice(self, text: str):
+        return self.job.result(timeout=60).voice(text)
+
+    def close(self):
+        try:
+            v = self.job.result(timeout=60)
+            if hasattr(v, "close"):
+                v.close()
+        finally:
+            self.pool.shutdown()
+
+
 class StockVoice:
     """An OpenAI stock voice."""
 
@@ -384,7 +454,7 @@ def fixed(who: str, make, hear) -> dict[str, list[bytes]]:
     out, key = {}, json.dumps(config.call_voice(), sort_keys=True)
     folder = config.STATE / "voice" / "fixed"
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    for t in (OPENING.replace("{who}", who), *WAITS, HANDOVER, REPEAT, THERE, BYE):
+    for t in (OPENING.replace("{who}", who), *WAITS, HANDOVER, CARE, REPEAT, THERE, BYE):
         f = folder / (hashlib.sha256((key + t).encode()).hexdigest()[:20] + ".pcm")
         if not f.exists():
             for _ in range(5):
@@ -467,13 +537,13 @@ class Call:
         self.log.append({"heard": said})
         text = line.text
         if not self.say(text, said, line.tier):
-            text = HANDOVER
+            text = CARE if "health" in self.log[-1]["reasons"] else HANDOVER
             self.notify("call: something needs you, please call back")
             if not self.say(text):
                 return False  # paused: say nothing more
         if hasattr(self.mind, "turns"):
             self.mind.turns.append({"role": "assistant", "content": text})
-        return not line.end or text == HANDOVER
+        return not line.end or text in (HANDOVER, CARE)
 
     def run(self, opening: str) -> list[dict]:
         began, silent = self.clock(), 0
@@ -532,32 +602,29 @@ def pick_up(phone: Phone, screen, shadow, role: str, ring_seconds: int) -> str:
     began, c, user = time.time(), shadow.people[role], shadow.ids[role]
     msgs = shadow.db.get_messages(user, limit=30)
     history = "\n".join(f"{'Hans' if m.get('sender_username') == shadow.me else '对方'}：{shadow.render(m, user, [], False)}" for m in msgs[::-1])
-    mind = Mind(shadow.brain.client, shadow.brain.knowledge, c.relation, c.style, history, speaker(shadow.brain.client),
-                config.briefing(role))
+    voice = Later(lambda: speaker(shadow.brain.client))
+    mind = Mind(shadow.brain.client, shadow.brain.knowledge, c.relation, c.style, history, voice, config.briefing(role))
     open_, stop = threading.Event(), threading.Event()
     open_.set()
     call = Call(mind, None, user, alive=open_.is_set)
     opening = OPENING.replace("{who}", c.relation)
-    call.ready = fixed(c.relation, lambda: mind.speaker, mind.hear)
-    list(mind.voice("好的，我知道了，我记下来。"))  # the first sentence after loading is slow
     try:
-        while True:  # loading may outlast ring_seconds, so look at least once
-            if phone.incoming() != role:
-                return "answered by you or cancelled"
-            if time.time() - began >= ring_seconds:
-                break
-            time.sleep(0.5)
+        call.ready = fixed(c.relation, lambda: voice, mind.hear)  # already on disk, so nothing waits for the voice
+        while time.time() - began < ring_seconds:
+            time.sleep(0.3)
+        if not phone.still(role):
+            return "answered by you or cancelled"
         route(screen)
         with Sound(EAR, MIC) as call.sound:
-            if PAUSED.exists() or not phone.press("green"):
-                return "not answered: the call window changed"
-            time.sleep(1.5)
+            if PAUSED.exists() or not phone.accept(role):
+                return "not answered"
+            print(f"answered after {time.time() - began:.1f} s", flush=True)
 
             def watch():
-                while not stop.wait(1):
+                missed = 0
+                while missed < 3 and not stop.wait(1):
                     try:
-                        if not phone.open():
-                            break
+                        missed = 0 if phone.open() else missed + 1
                     except Exception:
                         continue
                 open_.clear()
@@ -574,10 +641,9 @@ def pick_up(phone: Phone, screen, shadow, role: str, ring_seconds: int) -> str:
                     notify("call: could not hang up, please check WeChat")
     finally:
         restore(screen)
-        if hasattr(mind.speaker, "close"):
-            mind.speaker.close()
         if call.log:
             save(role, call.log)
+        voice.close()
     notify(f"{role} called; the assistant answered. The transcript is saved.")
     return "answered"
 
@@ -626,7 +692,11 @@ def main() -> None:
             while True:
                 try:
                     role = None if PAUSED.exists() or screen.state()["locked"] else phone.incoming()
+                    if not role and not PAUSED.exists() and not screen.state()["locked"]:
+                        phone.uncover()
+                        role = phone.incoming()
                     if role:
+                        print(time.strftime("%m-%d %H:%M:%S"), role, "is ringing", flush=True)
                         print(time.strftime("%m-%d %H:%M:%S"), role, pick_up(phone, screen, shadow, role, ring_seconds), flush=True)
                         time.sleep(5)
                 except Exception as e:

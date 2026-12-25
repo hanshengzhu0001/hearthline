@@ -10,7 +10,7 @@ NAMES = {"dad": "某人", "mom": "另一位"}
 
 
 def test_fixed_sentences_pass_the_gate_and_opening_discloses():
-    for t in (C.OPENING, C.HANDOVER, *C.WAITS, C.REPEAT, C.THERE, C.BYE):
+    for t in (C.OPENING, C.HANDOVER, C.CARE, *C.WAITS, C.REPEAT, C.THERE, C.BYE):
         assert decide(recipient="a", incoming="", draft=t, model_tier=1, allowlist=frozenset({"a"})).auto_send
     assert "AI assistant" in C.OPENING and "记下来" in C.OPENING
 
@@ -68,7 +68,7 @@ def test_discloses_first_then_answers_then_ends():
 @pytest.mark.parametrize("heard,text,tier", [("我给他转账吧", "好的", 1), ("他好吗", "他生病了", 1), ("他能毕业吗", "能", 3), ("在吗", "在", 9)])
 def test_held_sentence_is_never_spoken(heard, text, tier):
     spoken, notes = run((heard, text, tier, True), ("好", "再见", 1, True))
-    assert text not in spoken and C.HANDOVER in spoken and len(notes) == 1
+    assert text not in spoken and (C.CARE if text == "他生病了" else C.HANDOVER) in spoken and len(notes) == 1
 
 
 def test_paused_is_silent():
@@ -104,7 +104,7 @@ def test_fixed_sentences_are_listened_to(tmp_path, monkeypatch):
     heard, texts = [], []
     sp = NS(voice=lambda t: texts.append(t) or [QUIET])
     def hear(pcm): heard.append(1); return "这个这个" if len(heard) == 1 else texts[-1]
-    assert len(C.fixed("爸爸", lambda: sp, hear)) == 5 + len(C.WAITS) and len(heard) == 6 + len(C.WAITS)
+    assert len(C.fixed("爸爸", lambda: sp, hear)) == 6 + len(C.WAITS) and len(heard) == 7 + len(C.WAITS)
     C.fixed("爸爸", None, None)  # kept
 
 
@@ -129,3 +129,52 @@ def test_phone_answers_only_a_readable_window(monkeypatch, tmp_path):
     assert p.incoming() == "dad" and p.id == 7
     p.id = None; p.look = lambda *a: (["陌生人", "invites you to a voice call"], im, 2.0)
     assert p.incoming() is None and p.id is None and p.odd == {7}
+
+
+class Glass:
+    """Windows of a small WeChat: id -> (lines, green, red, on this desktop)."""
+    def __init__(self, wins, on_click=None): self.wins, self.on_click, self.clicks, self.fronts = wins, on_click, 0, []
+    def sleep(self, s): pass
+    def front(self, app): self.fronts.append(app); self.wins = {k: (*v[:3], True) for k, v in self.wins.items()}
+    def _run(self, what, *a):
+        if what == "windows": return "\n".join(f"{k} 300 200" for k, v in self.wins.items() if a or v[3])
+        self.clicks += 1; self.on_click(self)
+
+
+def phone(glass):
+    p = C.Phone(glass, NAMES)
+    def look(wid, size):
+        lines, green, red, _ = glass.wins[wid]; im = np.full((400, 600, 3), 40, np.uint8)
+        if green: im[300:350, 400:450] = (7, 193, 96)
+        if red: im[300:350, 100:150] = (250, 81, 81)
+        return lines, im, 2.0
+    p.look = look
+    return p
+
+
+RING = (["某人", "invites you to a voice call"], True, True, True)
+
+
+def test_accept_follows_the_call_into_its_new_window():
+    g = Glass({7: RING}, lambda g: setattr(g, "wins", {9: (["某人", "00:01"], False, True, True)})); p = phone(g)
+    assert p.accept("dad") and p.id == 9 and g.clicks == 1
+
+
+def test_accept_presses_again_but_never_for_someone_else():
+    def second(g):
+        if g.clicks == 2: g.wins = {7: (["某人"], False, True, True)}
+    g = Glass({7: RING}, second); assert phone(g).accept("dad") and g.clicks == 2
+    g = Glass({7: RING}, lambda g: None); assert not phone(g).accept("mom") and g.clicks == 0
+
+
+def test_one_unreadable_frame_does_not_end_the_ringing():
+    p = phone(Glass({7: RING})); look, n = p.look, []
+    p.look = lambda *a: (_ for _ in ()).throw(RuntimeError()) if not n and not n.append(1) else look(*a)
+    assert p.still("dad")
+
+
+def test_call_on_another_desktop_brings_wechat_here_once():
+    g = Glass({7: (*RING[:3], False)}); p = phone(g)
+    assert p.incoming() is None; p.uncover(); assert g.fronts == [C.WECHAT] and p.incoming() == "dad"
+    g.wins = {7: (*RING[:3], False)}; p.uncover(); assert len(g.fronts) == 1
+    g = Glass({7: (["陌生人", RING[0][1]], True, True, False)}); phone(g).uncover(); assert g.fronts == []

@@ -23,3 +23,11 @@ while it rings and dropped after. A simulated call with a stock voice as the cal
 The look of the call window comes from strings in WeChat's own program, not from a real call. If it differs, the
 call is left ringing. A caller is known only by name, because the window shows no wxid.
 OpenAI retires `gpt-4o-mini-tts`, the stock voice, on 2027-01-06.
+
+## Update, 2026-12-25: first real call missed
+Observed: the caller was recognised, but the assistant gave up while the phone still rang for about 25 s.
+Likely causes: the voice was loaded before answering, one unreadable frame ended the attempt, and a ringing window on
+another desktop was invisible. Now the opening plays from disk while the voice loads, four bad looks in a row are
+needed to give up, WeChat is brought forward once for a call on another desktop, and the green button is
+pressed until a connected window is seen. Not yet confirmed on a real call.
+Held health topics get a warmer sentence than other held topics.
