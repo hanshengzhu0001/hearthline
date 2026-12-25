@@ -220,13 +220,13 @@ class ScreenSender:
             w, h = s.size
             started = sent = False
             try:
-                call.route(s)
+                call.route(s, call.UIDS[::-1])  # recorded from 16ch, a voice message came out about 30 times too quiet
                 s.sleep(0.5)
-                with call.Sound(None, call.MIC) as sound:
+                with call.Sound(None, call.EAR) as sound:
                     s.click(w - 101, h - 34)
                     started = True
                     s.sleep(0.8)
-                    if f"mic\t{call.UIDS[0]}" not in s._run("using"):
+                    if f"mic\t{call.UIDS[1]}" not in s._run("using"):
                         raise NotSafe("WeChat is not listening to the virtual microphone")
                     for block in call.blocks([pcm]):
                         sound.write(block)

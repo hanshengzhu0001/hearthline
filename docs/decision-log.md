@@ -20,4 +20,4 @@
 - 2026-12-24: Owner-written briefings per person feed calls and replies, only when asked (ADR-0015).
 - 2026-12-25: The daily report goes as a PDF with tables, formulas, a chart and links; text is the fallback (ADR-0016).
 - 2026-12-25: Answer first, load the voice while the opening plays; look for calls on other desktops (ADR-0015 update).
-- 2026-12-25: Voice replies with disclosure, joining calls the owner dials, and a speaker route when WeChat picks the Mac microphone (ADR-0017).
+- 2026-12-25: Voice replies with disclosure, joining calls the owner dials (ADR-0017).

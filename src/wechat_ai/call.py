@@ -17,7 +17,6 @@ import os
 import queue
 import random
 import re
-import subprocess
 import sys
 import tempfile
 import threading
@@ -39,8 +38,8 @@ from .live import PAUSED, lock, notify
 from .screen import WECHAT
 
 RATE, BLOCK = 24000, 480          # 20 ms blocks of 16-bit mono
-MIC, EAR = "BlackHole 2ch", "BlackHole 16ch"  # what WeChat hears; what WeChat plays
-UIDS = ("BlackHole2ch_UID", "BlackHole16ch_UID")
+MIC, EAR = "BlackHole 16ch", "BlackHole 2ch"  # what WeChat hears; what WeChat plays. In calls it had 16ch open.
+UIDS = ("BlackHole16ch_UID", "BlackHole2ch_UID")
 RESTORE = config.STATE / "sound_devices.json"
 MAX_MINUTES = 20
 
@@ -268,17 +267,9 @@ class Sound:
         import sounddevice as sd
         self.q: queue.Queue[bytes] = queue.Queue()
         self.inp = sd.RawInputStream(RATE, BLOCK, ear, 1, "int16", callback=lambda d, *_: self.q.put(bytes(d)))
-        self.out = sd.RawOutputStream(RATE, BLOCK, mouth, 1, "int16", latency="low")
-        self.room = None
-
-    def aloud(self) -> None:
-        """Also speak through the Mac's speakers, for a WeChat that insists on the Mac's own microphone."""
-        import sounddevice as sd
-        if self.room is None:
-            name = next(d["name"] for d in sd.query_devices() if "Speakers" in d["name"] and d["max_output_channels"])
-            room = sd.RawOutputStream(RATE, BLOCK, name, 1, "int16", latency="low")
-            room.start()
-            self.room = room
+        # Every channel carries the voice, whichever one WeChat takes.
+        self.wide = sd.query_devices(mouth, "output")["max_output_channels"] if mouth == MIC else 1
+        self.out = sd.RawOutputStream(RATE, BLOCK, mouth, self.wide, "int16", latency="low")
 
     def __enter__(self):
         self.inp.start()
@@ -286,7 +277,7 @@ class Sound:
         return self
 
     def __exit__(self, *_):
-        for s in filter(None, (self.inp, self.out, self.room)):
+        for s in (self.inp, self.out):
             s.abort()
             s.close()
 
@@ -297,9 +288,7 @@ class Sound:
             return None
 
     def write(self, block: bytes) -> None:
-        self.out.write(block)
-        if self.room:
-            self.room.write(block)
+        self.out.write(np.repeat(np.frombuffer(block, np.int16), self.wide).tobytes() if self.wide > 1 else block)
 
 
 def wav(pcm: bytes) -> io.BytesIO:
@@ -645,12 +634,6 @@ def devices_ready() -> list[str]:
 BUILT_IN = ["BuiltInMicrophoneDevice", "BuiltInSpeakerDevice"]
 
 
-def loud_enough() -> None:
-    """The Mac's speakers may be needed; called while they are still the default."""
-    subprocess.run(["osascript", "-e", "if output muted of (get volume settings) or output volume of (get volume settings) < 70 then "
-                    "set volume output volume 70 without output muted"], capture_output=True, timeout=10)
-
-
 def restore(screen) -> None:
     if RESTORE.exists():
         old = json.loads(RESTORE.read_text())
@@ -665,12 +648,11 @@ def restore(screen) -> None:
         RESTORE.unlink()
 
 
-def route(screen) -> None:
+def route(screen, uids: tuple[str, str] = UIDS) -> None:
     """Point WeChat at the virtual devices; the old choice is kept on disk in case of a crash."""
     if not RESTORE.exists():
-        loud_enough()
         RESTORE.write_text(json.dumps(screen._run("audio").strip().split("\t")))
-    screen._run("audio", *UIDS)
+    screen._run("audio", *uids)
 
 
 def wrong_sound(screen) -> str:
@@ -679,6 +661,7 @@ def wrong_sound(screen) -> str:
         now = [tuple(x.split("\t")) for x in screen._run("using").splitlines()]
     except Exception as e:
         return f"not known ({type(e).__name__})"
+    print("WeChat has open:", now, flush=True)
     return ", ".join(f"{k} is {[u for n, u in now if n == k] or 'closed'}" for k, want in zip(("mic", "speaker"), UIDS)
                      if want not in [u for n, u in now if n == k])
 
@@ -735,15 +718,12 @@ def talk(phone: Phone, screen, call, opening: str) -> None:
 
     def check():
         last = None
-        while not stop.wait(0.5 if last is None or call.sound.room is None else 2):
+        while not stop.wait(1):
             keep(screen)
             heard = wrong_sound(screen)
             if heard != last:
                 print("WeChat sound:", heard or "as expected", flush=True)
-                if "BuiltInMicrophoneDevice" in heard and call.sound.room is None:
-                    call.sound.aloud()
-                    print("speaking through the Mac's speakers as well", flush=True)
-                elif heard and "BuiltInMicrophoneDevice" not in heard and last is not None:
+                if heard and last is not None:
                     notify("call: they may not hear the assistant, please take over")
             last = heard
     threads = [threading.Thread(target=f, daemon=True) for f in (watch, check)]
