@@ -185,3 +185,13 @@ def test_title_bar_buttons_do_not_hide_a_connected_call():
     im[27:51, 113:137], im[1080:1150, 325:395] = (40, 200, 64), (250, 81, 81)
     assert C.button(im, "green") is None and C.button(im, "red") == (359, 1114)
     assert C.talking(["00:17", "Hang Up"]) and not C.talking(["某人", "Hang Up"]) and not C.talking(["00:17"])
+
+
+def test_headphones_gone_after_the_call_falls_back_to_the_mac(tmp_path, monkeypatch):
+    f, used = tmp_path / "r.json", []
+    f.write_text('["ear:input", "ear:output"]'); monkeypatch.setattr(C, "RESTORE", f)
+    class S:
+        def _run(self, _, *pair):
+            if pair[0].startswith("ear"): raise RuntimeError
+            used.append(pair)
+    C.restore(S()); assert used == [tuple(C.BUILT_IN)] and not f.exists()

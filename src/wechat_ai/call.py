@@ -586,9 +586,20 @@ def devices_ready() -> list[str]:
     return [n for n in (MIC, EAR) if n not in names]
 
 
+BUILT_IN = ["BuiltInMicrophoneDevice", "BuiltInSpeakerDevice"]
+
+
 def restore(screen) -> None:
     if RESTORE.exists():
-        screen._run("audio", *json.loads(RESTORE.read_text()))
+        old = json.loads(RESTORE.read_text())
+        for pair in (old, BUILT_IN):  # headphones may have been switched off during the call
+            try:
+                screen._run("audio", *pair)
+                break
+            except Exception:
+                continue
+        else:
+            notify("call: please choose your microphone and speaker again")
         RESTORE.unlink()
 
 
